@@ -1,0 +1,16 @@
+# 真實案件資料不可上傳到 GitHub：專案根目錄的資料檔一律排除
+/*.xlsx
+/*.xls
+/*.xlsm
+/*.csv
+/*.txt
+/*.tsv
+/*.gpx
+/*.kml
+/*.kmz
+/*.json
+/*.geojson
+
+# 本機設定
+.claude/
+__pycache__/

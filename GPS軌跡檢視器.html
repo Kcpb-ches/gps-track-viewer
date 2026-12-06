@@ -1,0 +1,1617 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GPS 軌跡檢視器</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="data/etc-gantries.js"></script>
+<style>
+:root{--line:#e3e6ea;--text:#1f2328;--muted:#6b7280;--accent:#2563eb;--accent-weak:#e8efff;--warn:#b45309;}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",system-ui,sans-serif;color:var(--text);font-size:14px}
+body{display:grid;grid-template-columns:340px 1fr;overflow:hidden}
+button,select,input{font:inherit}
+aside{background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;overflow:auto}
+aside header{padding:16px 18px 12px}
+h1{font-size:18px;margin:0}
+h1 small{display:block;font-weight:normal;color:var(--muted);font-size:12px;margin-top:4px}
+section{padding:12px 18px 14px;border-top:1px solid var(--line)}
+h2{font-size:12px;letter-spacing:.06em;color:var(--muted);margin:0 0 10px;font-weight:600}
+.btn{border:1px solid var(--line);background:#fff;border-radius:7px;padding:7px 12px;cursor:pointer}
+.btn:hover{background:#f3f4f6}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{background:#1d4ed8}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+#drop{border:1.5px dashed #c5cad3;border-radius:10px;padding:14px;text-align:center;color:var(--muted);line-height:1.7}
+#drop .row{display:flex;gap:8px;justify-content:center;margin:6px 0 2px}
+#drop small{font-size:12px}
+body.dragging #drop{border-color:var(--accent);background:var(--accent-weak)}
+.seg{display:flex;background:#eef0f3;border-radius:8px;padding:3px}
+.seg button{flex:1;border:0;background:transparent;padding:7px;border-radius:6px;cursor:pointer;color:var(--muted)}
+.seg button.on{background:#fff;color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.14);font-weight:600}
+.opts{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px}
+.chk{display:inline-flex;align-items:center;gap:5px;cursor:pointer;user-select:none;white-space:nowrap}
+#layerList{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+#layerList li{display:flex;align-items:flex-start;gap:6px;padding:7px 6px;border:1px solid var(--line);border-radius:8px}
+#layerList li.off{opacity:.5}
+#layerList li.empty{color:var(--muted);border-style:dashed;justify-content:center}
+#layerList input[type=checkbox]{margin-top:4px}
+#layerList input[type=color]{width:22px;height:22px;border:0;padding:0;background:none;cursor:pointer;flex:none}
+#layerList .meta{flex:1;min-width:0}
+#layerList .nm{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#layerList small{color:var(--muted);font-size:12px;line-height:1.5}
+.icon{border:0;background:none;cursor:pointer;color:var(--muted);padding:2px 4px;border-radius:5px;font-size:13px}
+.icon:hover{background:#f0f1f3;color:var(--text)}
+#info{font-size:13px}
+.card{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:8px}
+.card .hd{display:flex;align-items:center;gap:6px;font-weight:600;margin-bottom:4px}
+.dot{width:10px;height:10px;border-radius:50%;flex:none;display:inline-block}
+.card dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0}
+.card dt{color:var(--muted)}
+.card dd{margin:0;word-break:break-all}
+.muted{color:var(--muted)}
+.warn{color:var(--warn)}
+footer{margin-top:auto;padding:12px 18px;color:var(--muted);font-size:12px;line-height:1.6;border-top:1px solid var(--line)}
+main{display:flex;flex-direction:column;min-width:0;min-height:0;position:relative}
+#map{flex:1;min-height:0;background:#e9ecef}
+#empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:500}
+#empty div{background:rgba(255,255,255,.94);border-radius:12px;padding:22px 28px;text-align:center;box-shadow:0 4px 20px rgba(0,0,0,.12);line-height:1.8}
+#empty b{font-size:16px}
+#tbar{border-top:1px solid var(--line);background:#fff;padding:10px 16px 8px}
+.trow{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.tnow{min-width:210px}
+#tNow{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.01em}
+#tRel{display:block;color:var(--muted);font-size:12px}
+.tctl{display:flex;gap:4px;align-items:center}
+.tctl button{width:34px;height:34px;border:1px solid var(--line);background:#fff;border-radius:50%;cursor:pointer;display:grid;place-items:center;color:#374151}
+.tctl button:hover{background:#f3f4f6}
+.tctl button.play{width:44px;height:44px;background:var(--accent);border-color:var(--accent);color:#fff}
+.tctl svg{width:16px;height:16px;fill:currentColor}
+.tctl button.play svg{width:20px;height:20px}
+.topts{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:13px}
+.topts select{padding:3px 4px;border:1px solid var(--line);border-radius:6px}
+.slider-wrap{position:relative;margin-top:8px}
+#hist{display:block;width:calc(100% - 16px);height:26px;margin:0 8px}
+#slider{width:100%;margin:2px 0 0}
+.trange{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;padding:0 4px;font-variant-numeric:tabular-nums}
+.legend{background:rgba(255,255,255,.94);padding:6px 10px;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.2);font-size:12px;width:250px}
+.legend{width:auto;min-width:200px}
+.lg-row{display:flex;align-items:center;gap:8px;margin-top:4px}
+.lg-nm{flex:none;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lg-bar{flex:1;min-width:90px;height:10px;border-radius:4px}
+.lg-lbl{display:flex;justify-content:space-between;color:var(--muted);font-size:11px;margin-top:2px}
+.keep{display:inline-flex;align-items:center;gap:4px}
+.keep[hidden]{display:none}
+.keep input[type=number]{width:56px;padding:3px 4px;border:1px solid var(--line);border-radius:6px}
+.cur-icon .pulse{position:relative;width:16px;height:16px;margin:3px;border-radius:50%;background:var(--c);border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.5)}
+.cur-icon .pulse::after{content:'';position:absolute;inset:-5px;border-radius:50%;border:2px solid var(--c);animation:ring 1.6s ease-out infinite}
+@keyframes ring{from{transform:scale(.8);opacity:.9}to{transform:scale(2.2);opacity:0}}
+.se-icon div{width:22px;height:22px;border-radius:50%;color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.45)}
+.cur-label{background:rgba(255,255,255,.92);border:0;box-shadow:0 1px 3px rgba(0,0,0,.3);font-weight:600;padding:1px 6px}
+.pp{font-size:13px;max-width:340px}
+.pp-h{display:flex;align-items:center;gap:6px;font-weight:700;margin-bottom:6px}
+.pp-h span{color:var(--muted);font-weight:normal}
+.pp table{border-collapse:collapse;width:100%}
+.pp th{text-align:left;color:var(--muted);font-weight:normal;padding:2px 10px 2px 0;vertical-align:top;white-space:nowrap}
+.pp td{padding:2px 0;overflow-wrap:break-word}
+.pp .same{margin-top:6px;border-top:1px solid var(--line);padding-top:6px;max-height:140px;overflow:auto}
+.pp .same a{cursor:pointer;color:var(--accent);display:block;font-variant-numeric:tabular-nums}
+.pp .same a.cur{font-weight:700;color:var(--text)}
+dialog{border:0;border-radius:12px;padding:0;width:min(980px,94vw);max-height:90vh;box-shadow:0 10px 40px rgba(0,0,0,.3)}
+dialog::backdrop{background:rgba(15,23,42,.45)}
+.dlg{display:flex;flex-direction:column;max-height:90vh}
+.dlg-h{padding:16px 20px 8px}
+.dlg-h h3{margin:0;font-size:17px}
+.dlg-h small{color:var(--muted)}
+.dlg-b{padding:4px 20px;overflow:auto}
+.dlg-b:focus,.help article:focus{outline:none} /* 對話框開啟時捲動區被自動聚焦，不需要外框 */
+.fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px 14px}
+.fgrid label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+.fgrid select,.fgrid input{padding:6px 8px;border:1px solid #cfd4dc;border-radius:6px;color:var(--text);font-size:14px}
+#dlgStat{margin:12px 0;padding:10px 12px;background:#f6f8fa;border-radius:8px;line-height:1.7}
+.preview{overflow:auto;border:1px solid var(--line);border-radius:8px;max-height:260px}
+.preview table{border-collapse:collapse;font-size:12px;white-space:nowrap}
+.preview th,.preview td{padding:4px 8px;border-bottom:1px solid var(--line);max-width:260px;overflow:hidden;text-overflow:ellipsis}
+.preview th{background:#f6f8fa;position:sticky;top:0;text-align:left}
+.preview .hl{background:var(--accent-weak)}
+.preview th .tag{display:block;color:var(--accent);font-size:11px}
+.dlg-f{display:flex;justify-content:flex-end;gap:8px;padding:14px 20px;border-top:1px solid var(--line);margin-top:12px}
+#toasts{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:9999;display:flex;flex-direction:column;gap:6px;align-items:center}
+.toast{background:#1f2937;color:#fff;padding:9px 16px;border-radius:8px;box-shadow:0 4px 12px rgba(0,0,0,.25);max-width:70vw}
+aside header{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.help-btn{flex:none;padding:5px 10px;font-size:13px;color:var(--accent);border-color:#bfd0fb}
+.notice{background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:10px 14px;line-height:1.7}
+.notice b{color:#9a3412}
+.steps{margin:4px 0 14px;padding-left:22px;line-height:1.8}
+.steps li{margin-bottom:6px}
+.steps b{display:block}
+#qsDlg{width:min(620px,94vw)}
+#helpDlg{width:min(1080px,96vw);height:90vh}
+#helpDlg .help{display:grid;grid-template-columns:200px 1fr;height:90vh}
+.help nav{border-right:1px solid var(--line);padding:16px 10px;overflow:auto;background:#fafbfc}
+.help nav .ttl{font-weight:700;padding:0 10px 10px;font-size:15px}
+.help nav a{display:block;padding:6px 10px;border-radius:6px;color:var(--text);text-decoration:none;font-size:14px}
+.help nav a:hover{background:#eef0f3}
+.help nav a.on{background:var(--accent-weak);color:var(--accent);font-weight:600}
+.help .body{display:flex;flex-direction:column;min-height:0}
+.help article{overflow:auto;padding:4px 32px 40px;line-height:1.8;flex:1}
+.help .bar{display:flex;justify-content:flex-end;padding:10px 16px;border-bottom:1px solid var(--line)}
+.help h3{font-size:19px;margin:26px 0 8px;padding-top:6px;border-top:1px solid var(--line)}
+.help section:first-child h3{border-top:0;margin-top:14px}
+.help h4{font-size:15px;margin:16px 0 4px}
+.help section{padding:0;border:0}
+.help p{margin:6px 0}
+.help ul,.help ol{margin:6px 0;padding-left:22px}
+.help figure{margin:12px 0 18px}
+.help figure img{max-width:100%;border:1px solid var(--line);border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+.help figcaption{font-size:12px;color:var(--muted);margin-top:4px}
+.help table{border-collapse:collapse;margin:8px 0;font-size:14px}
+.help th,.help td{border:1px solid var(--line);padding:5px 10px;text-align:left;vertical-align:top}
+.help th{background:#f6f8fa;white-space:nowrap}
+kbd{display:inline-block;padding:0 6px;border:1px solid #cfd4dc;border-bottom-width:2px;border-radius:4px;background:#fff;font-family:inherit;font-size:12px}
+body.demo #toasts{display:none}
+@media (max-width:760px){#helpDlg .help{grid-template-columns:1fr}.help nav{display:none}}
+@media (max-width:760px){body{grid-template-columns:1fr;grid-template-rows:45vh 55vh}aside{order:2}}
+</style>
+</head>
+<body>
+<aside>
+  <header>
+    <h1>GPS 軌跡檢視器<small>匯入點位紀錄，檢視全部點位或依時間逐步播放移動軌跡</small></h1>
+    <button class="btn help-btn" id="btnHelp" title="開啟使用說明">使用說明</button>
+  </header>
+
+  <section>
+    <h2>匯入資料</h2>
+    <div id="drop">
+      將檔案拖曳到畫面任一處
+      <div class="row">
+        <button class="btn primary" id="btnPick">選擇檔案…</button>
+        <button class="btn" id="btnSample">載入範例</button>
+      </div>
+      <small>Excel / CSV / TXT / GPX / KML / GeoJSON，可一次選多個檔案</small>
+      <input type="file" id="fileInput" multiple hidden accept=".xlsx,.xls,.xlsm,.ods,.csv,.txt,.tsv,.gpx,.kml,.json,.geojson">
+    </div>
+  </section>
+
+  <section>
+    <h2>顯示模式</h2>
+    <div class="seg" id="modeSeg">
+      <button data-mode="all" class="on">全部顯示</button>
+      <button data-mode="timeline">時間軸播放</button>
+    </div>
+    <div class="opts">
+      <label class="chk" title="依時間順序把點位用直線連起來（直線不代表實際行駛路線）"><input type="checkbox" id="cLine" checked>連線</label>
+      <label class="chk" title="顯示每一筆紀錄的點位"><input type="checkbox" id="cPts" checked>點位</label>
+      <label class="chk" title="同一標的的點位，顏色越淺越早、越深越晚"><input type="checkbox" id="cGrad" checked>點位依時間深淺著色</label>
+    </div>
+    <div class="opts"><button class="btn" id="btnFit">縮放至全部點位</button></div>
+  </section>
+
+  <section>
+    <h2>圖層</h2>
+    <ul id="layerList"></ul>
+  </section>
+
+  <section>
+    <h2 id="infoTitle">資訊</h2>
+    <div id="info"><span class="muted">尚無資料</span></div>
+  </section>
+
+  <footer id="tzNote"></footer>
+</aside>
+
+<main>
+  <div id="map"></div>
+  <div id="empty"><div><b>尚未匯入資料</b><br>將點位紀錄檔拖曳到畫面上，<br>或按左側「選擇檔案…」</div></div>
+  <div id="tbar" hidden>
+    <div class="trow">
+      <div class="tnow"><span id="tNow">—</span><span id="tRel"></span></div>
+      <div class="tctl">
+        <button id="bFirst" title="跳到開頭 (Home)"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+        <button id="bPrev" title="上一個點 (←)"><svg viewBox="0 0 24 24"><path d="M11 5v14L2 12zM22 5v14l-9-7z"/></svg></button>
+        <button id="bPlay" class="play" title="播放 / 暫停 (空白鍵)"><svg viewBox="0 0 24 24" id="playIco"><path d="M7 4v16l13-8z"/></svg></button>
+        <button id="bNext" title="下一個點 (→)"><svg viewBox="0 0 24 24"><path d="M2 5v14l9-7zM13 5v14l9-7z"/></svg></button>
+        <button id="bLast" title="跳到結尾 (End)"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+      </div>
+      <div class="topts">
+        <label title="依實際時間間隔：紀錄間隔越久，播放時停留越久。每個點等速：不管間隔多久，每個點平均播放">播放方式
+          <select id="selPlayMode">
+            <option value="time">依實際時間間隔</option>
+            <option value="index">每個點等速</option>
+          </select>
+        </label>
+        <label>速度 <select id="selSpeed"></select></label>
+        <span class="keep" title="時間越久點位越多，可只保留最近的紀錄讓畫面清楚">畫面保留
+          <select id="selKeep">
+            <option value="all">全部歷程</option>
+            <option value="count">每個標的最近幾筆</option>
+            <option value="time">最近一段時間</option>
+          </select>
+          <span class="keep" id="keepCount" hidden><input type="number" id="inpKeepN" min="1" step="1" value="20">筆</span>
+          <span class="keep" id="keepTime" hidden><input type="number" id="inpKeepT" min="1" step="1" value="3">
+            <select id="selKeepUnit">
+              <option value="60000">分鐘</option>
+              <option value="3600000">小時</option>
+              <option value="86400000" selected>天</option>
+            </select>
+          </span>
+        </span>
+        <label class="chk" title="兩點間隔很久時直接跳到下一點，不空等"><input type="checkbox" id="cSkip" checked>跳過空檔</label>
+        <label class="chk" title="播放時，目前位置快離開畫面就自動移動地圖"><input type="checkbox" id="cFollow" checked>地圖跟隨</label>
+        <label class="chk" title="播到結尾後自動從頭再播"><input type="checkbox" id="cLoop">循環</label>
+      </div>
+    </div>
+    <div class="slider-wrap">
+      <canvas id="hist" title="各時段點位密度"></canvas>
+      <input type="range" id="slider" min="0" max="100000" step="1" value="0">
+    </div>
+    <div class="trange"><span id="tMinL"></span><span id="tMaxL"></span></div>
+  </div>
+</main>
+
+<dialog id="mapDlg">
+  <div class="dlg">
+    <div class="dlg-h"><h3>欄位對應</h3><small id="dlgFile"></small></div>
+    <div class="dlg-b">
+      <div class="fgrid">
+        <label id="sheetWrap">工作表<select id="selSheet"></select></label>
+        <label>標題列（第幾列）<input type="number" id="inpHeader" min="1" value="1"></label>
+        <label>座標格式
+          <select id="selCoordMode">
+            <option value="pair">經緯度在同一欄，如 (25.03,121.56)</option>
+            <option value="split">緯度、經度分開兩欄</option>
+          </select>
+        </label>
+        <label class="f-pair">經緯度欄<select id="selPair"></select></label>
+        <label class="f-split">緯度欄<select id="selLat"></select></label>
+        <label class="f-split">經度欄<select id="selLon"></select></label>
+        <label>時間欄<select id="selTime"></select></label>
+        <label>日期欄（日期與時間分兩欄時）<select id="selDate"></select></label>
+        <label>標籤欄（地點說明，選填）<select id="selLabel"></select></label>
+        <label>分組欄（如車號，依此拆成多個圖層）<select id="selGroup"></select></label>
+        <label>資料來源類型（決定點位形狀）
+          <select id="selSrc">
+            <option value="車辨">● 車辨</option>
+            <option value="ETC">■ ETC</option>
+            <option value="手機定位">▲ 手機定位</option>
+            <option value="GPS">◆ GPS</option>
+            <option value="其他">▼ 其他</option>
+          </select>
+        </label>
+        <label id="nameWrap">圖層名稱<input id="inpName"></label>
+      </div>
+      <div id="dlgStat"></div>
+      <div class="preview"><table id="prevTable"></table></div>
+    </div>
+    <div class="dlg-f">
+      <button class="btn" id="btnCancel">取消</button>
+      <button class="btn primary" id="btnImport">匯入</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="skipDlg">
+  <div class="dlg">
+    <div class="dlg-h"><h3>無法定位的紀錄</h3><small id="skipSub"></small></div>
+    <div class="dlg-b"><div class="preview" style="max-height:60vh"><table id="skipTable"></table></div></div>
+    <div class="dlg-f"><button class="btn primary" onclick="this.closest('dialog').close()">關閉</button></div>
+  </div>
+</dialog>
+
+<dialog id="qsDlg">
+  <div class="dlg">
+    <div class="dlg-h"><h3>歡迎使用 GPS 軌跡檢視器</h3><small>三個步驟就能開始</small></div>
+    <div class="dlg-b">
+      <ol class="steps">
+        <li><b>匯入檔案</b>把車辨、ETC 等點位紀錄檔拖曳到畫面上，或按左側「選擇檔案…」。</li>
+        <li><b>確認欄位</b>工具會自動辨識經緯度、時間等欄位，在跳出的視窗確認無誤後按「匯入」。</li>
+        <li><b>檢視軌跡</b>用「全部顯示」看所有點位，或切到「時間軸播放」依時間逐步看移動過程。</li>
+      </ol>
+      <div class="notice"><b>判讀提醒：</b>點位是攝影機或門架的位置，不是車輛的實際位置；點與點之間的連線是直線，不代表實際行駛路線。詳見說明中的「判讀注意事項」。</div>
+    </div>
+    <div class="dlg-f" style="justify-content:space-between;align-items:center;flex-wrap:wrap">
+      <label class="chk"><input type="checkbox" id="qsHide">下次不再顯示</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn" id="qsHelp">查看完整說明</button>
+        <button class="btn" id="qsSample">載入範例試試看</button>
+        <button class="btn primary" id="qsStart">開始使用</button>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="helpDlg">
+  <div class="help">
+    <nav id="helpNav">
+      <div class="ttl">使用說明</div>
+      <a href="#h-start">1. 快速上手</a>
+      <a href="#h-data">2. 支援的資料</a>
+      <a href="#h-import">3. 匯入與欄位對應</a>
+      <a href="#h-map">4. 看懂地圖</a>
+      <a href="#h-timeline">5. 時間軸播放</a>
+      <a href="#h-multi">6. 多個標的</a>
+      <a href="#h-notes">7. 判讀注意事項</a>
+      <a href="#h-faq">8. 常見問題</a>
+      <a href="#h-safety">9. 資料安全與來源</a>
+    </nav>
+    <div class="body">
+      <div class="bar"><button class="btn" onclick="this.closest('dialog').close()">關閉說明</button></div>
+      <article id="helpBody">
+
+<section id="h-start">
+  <h3>1. 快速上手</h3>
+  <div class="notice"><b>使用前請先了解：</b>
+    <ul>
+      <li>地圖上的點位是<b>攝影機或 ETC 門架的位置</b>，不是車輛的實際位置。</li>
+      <li>點與點之間的連線是<b>直線</b>，不代表實際行駛路線；工具顯示的距離也都是直線距離。</li>
+      <li>沒有座標、也無法補上座標的紀錄<b>不會出現在地圖上</b>，請記得查看「無法定位」清單。</li>
+    </ul>
+    完整說明請見「7. 判讀注意事項」。
+  </div>
+  <ol class="steps" style="margin-top:14px">
+    <li><b>匯入檔案</b>把檔案拖曳到畫面任一處，或按左側「選擇檔案…」。可以一次選多個檔案。</li>
+    <li><b>確認欄位</b>跳出「欄位對應」視窗，確認經緯度、時間等欄位是否正確，按「匯入」。</li>
+    <li><b>檢視軌跡</b>左側「顯示模式」可切換「全部顯示」與「時間軸播放」。</li>
+  </ol>
+  <p>想先熟悉操作，可以按左側的「載入範例」，載入兩台虛構車輛的車辨與 ETC 紀錄來練習。</p>
+  <figure><img src="docs/img/overview.jpg" alt="全部顯示畫面" loading="lazy"><figcaption>「全部顯示」模式：左側為圖層與摘要，右側地圖顯示所有點位與連線（範例資料）。</figcaption></figure>
+</section>
+
+<section id="h-data">
+  <h3>2. 支援的資料</h3>
+  <table>
+    <tr><th>資料類型</th><th>常見格式</th><th>需要的欄位</th></tr>
+    <tr><td>車辨紀錄</td><td>Excel（.xlsx）</td><td>時間、經緯度（如 <code>(25.06,121.49)</code>）；車號、備註可選</td></tr>
+    <tr><td>國道 ETC 紀錄</td><td>CSV</td><td>偵測日期、緯度、經度；缺座標時需有國道系統、公里數、行進方向（或門架編號）</td></tr>
+    <tr><td>GPS 軌跡</td><td>GPX、KML、GeoJSON</td><td>檔案本身已含座標與時間，不需設定欄位</td></tr>
+    <tr><td>其他表格</td><td>Excel、CSV、TXT</td><td>只要有經緯度欄即可顯示；有時間欄才能使用時間軸播放</td></tr>
+  </table>
+  <h4>可辨識的格式</h4>
+  <ul>
+    <li><b>時間</b>：民國年（<code>115/12/01 01:55:47</code>）、西元年、「上午／下午」、ISO 格式、Excel 日期、Unix 時間戳記都會自動換算。</li>
+    <li><b>座標</b>：經緯度分兩欄或合併一欄都可以；度分秒格式（如 <code>25°02'03"N</code>）也能辨識。</li>
+    <li><b>文字編碼</b>：UTF-8 與 Big5 的 CSV 都能正確讀取。</li>
+  </ul>
+  <h4>ETC 缺座標的處理</h4>
+  <p>部分 ETC 紀錄的經緯度是空白或 0。工具會依「國道系統＋公里數＋行進方向」，到內建的高公局門架座標資料中找出對應門架，自動補上座標。補上的點位在點擊後會標示「原檔無座標，依高公局門架資料補上」與門架編號。</p>
+</section>
+
+<section id="h-import">
+  <h3>3. 匯入與欄位對應</h3>
+  <p>匯入表格類檔案時，會跳出「欄位對應」視窗。工具會自動判斷各欄位，下方預覽表中被選用的欄位會以藍底標示，請確認後按「匯入」。</p>
+  <figure><img src="docs/img/import.jpg" alt="欄位對應視窗" loading="lazy"><figcaption>欄位對應視窗：上方為欄位設定，中間為解析結果，下方為資料預覽（範例資料）。</figcaption></figure>
+  <table>
+    <tr><th>設定</th><th>說明</th></tr>
+    <tr><td>標題列</td><td>欄位名稱在第幾列。報表上方有標題文字時需調整。</td></tr>
+    <tr><td>座標格式</td><td>經緯度在同一欄，或緯度、經度分兩欄。</td></tr>
+    <tr><td>時間欄／日期欄</td><td>日期與時間分在兩欄時，兩個都要指定。</td></tr>
+    <tr><td>標籤欄</td><td>地點說明（如攝影機位置、門架名稱），會顯示在點位資訊中。</td></tr>
+    <tr><td>分組欄</td><td>如車號。同一檔案有多台車時，會依此拆成多個圖層。</td></tr>
+    <tr><td>資料來源類型</td><td>決定點位的形狀：● 車辨、■ ETC、▲ 手機定位、◆ GPS、▼ 其他。</td></tr>
+  </table>
+  <p>請特別留意視窗中間的解析結果：可用點位幾筆、無法定位幾筆、時間範圍，以及「第一筆解析結果」的時間是否正確。</p>
+</section>
+
+<section id="h-map">
+  <h3>4. 看懂地圖</h3>
+  <table>
+    <tr><th>圖示</th><th>意義</th></tr>
+    <tr><td>點位顏色</td><td>每個標的一種顏色；同一標的顏色<b>越淺越早、越深越晚</b>（可在「點位依時間深淺著色」關閉）。</td></tr>
+    <tr><td>點位形狀</td><td>代表資料來源：● 車辨、■ ETC、▲ 手機定位、◆ GPS、▼ 其他。地圖右下角有圖例。</td></tr>
+    <tr><td>起／終</td><td>綠色「起」為第一筆紀錄，紅色「終」為最後一筆（全部顯示模式）。</td></tr>
+    <tr><td>連線</td><td>依時間先後把點位以直線連起來，可在「連線」關閉。</td></tr>
+  </table>
+  <h4>點擊點位</h4>
+  <p>會顯示該筆紀錄的時間、資料來源、座標、與前一筆的時間差與直線距離，以及原始檔案的所有欄位。若同一位置有多筆紀錄（例如同一支攝影機拍到多次），下方會列出所有時間，點選即可切換；在時間軸模式中還會跳到該時間。</p>
+  <figure><img src="docs/img/popup.jpg" alt="點位資訊視窗" loading="lazy"><figcaption>點位資訊：此筆 ETC 紀錄原檔沒有座標，由高公局門架資料補上（範例資料）。</figcaption></figure>
+  <h4>左側面板</h4>
+  <ul>
+    <li><b>圖層</b>：勾選可顯示／隱藏、色塊可改顏色、⌖ 縮放到該圖層、✕ 移除圖層。</li>
+    <li><b>圖層摘要</b>：點位數、資料來源、時間範圍、連線距離。</li>
+    <li><b>底圖</b>：地圖右上角可切換 OpenStreetMap、國土測繪電子地圖、正射影像、衛星影像。</li>
+  </ul>
+</section>
+
+<section id="h-timeline">
+  <h3>5. 時間軸播放</h3>
+  <p>切到「時間軸播放」後，下方會出現時間軸，點位會依時間逐步出現，閃動的圓點是標的目前位置。</p>
+  <figure><img src="docs/img/timeline.jpg" alt="時間軸播放畫面" loading="lazy"><figcaption>時間軸播放：下方為播放控制與時間軸，左側顯示各標的目前位置（範例資料）。</figcaption></figure>
+  <table>
+    <tr><th>功能</th><th>說明</th></tr>
+    <tr><td>播放控制</td><td>跳到開頭、上一個點、播放／暫停、下一個點、跳到結尾。</td></tr>
+    <tr><td>時間軸</td><td>可直接拖曳。上方的長條圖顯示各時段的紀錄數量：藍色為已播放、灰色為未播放。</td></tr>
+    <tr><td>播放方式</td><td><b>依實際時間間隔</b>：紀錄間隔越久，播放時停留越久。<b>每個點等速</b>：不論間隔多久，每個點平均播放。</td></tr>
+    <tr><td>速度</td><td>「自動」約 1 分鐘播完全部；也可指定每秒播放的資料時間或點數。</td></tr>
+    <tr><td>畫面保留</td><td><b>全部歷程</b>：保留所有已出現的點位。<b>每個標的最近幾筆</b>：每個標的只保留最後 N 筆。<b>最近一段時間</b>：只保留最近 N 分鐘／小時／天；這段時間內沒有紀錄的標的不會顯示。</td></tr>
+    <tr><td>跳過空檔</td><td>兩筆紀錄相隔很久（例如半夜）時直接跳到下一筆，不空等。</td></tr>
+    <tr><td>地圖跟隨</td><td>目前位置快離開畫面時，自動移動地圖。</td></tr>
+  </table>
+  <h4>目前位置資訊</h4>
+  <p>左側會顯示各標的：最近一筆紀錄的時間（以及距播放時間多久前）、資料來源、地點、座標、下一筆紀錄的時間與直線距離、目前是第幾筆。</p>
+  <h4>鍵盤快捷鍵</h4>
+  <table>
+    <tr><td><kbd>空白鍵</kbd></td><td>播放／暫停</td></tr>
+    <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>上一個點／下一個點</td></tr>
+    <tr><td><kbd>Home</kbd> <kbd>End</kbd></td><td>跳到開頭／結尾</td></tr>
+  </table>
+</section>
+
+<section id="h-multi">
+  <h3>6. 多個標的</h3>
+  <ul>
+    <li>可以同時匯入多台車（或多支手機）的資料，每個標的一個圖層、一種顏色，時間軸會同步播放。</li>
+    <li><b>同一標的自動合併</b>：名稱忽略大小寫、空白與連字號後相同者，視為同一標的。例如 ETC 的「AAA-0001」與車辨的「AAA0001」會合併成一個圖層，並以點位形狀區分來源。</li>
+    <li>同一份檔案重複匯入，不會產生重複的點位。</li>
+    <li>時間軸播放時，每個標的的目前位置旁會標示名稱，方便比對同一時間各在哪裡。</li>
+  </ul>
+</section>
+
+<section id="h-notes">
+  <h3>7. 判讀注意事項</h3>
+  <div class="notice">本工具的畫面僅供輔助檢視移動軌跡。引用於報告或文件時，請以原始紀錄為準，並注意以下限制。</div>
+  <ol>
+    <li><b>點位是偵測設備的位置</b>：車辨點位是攝影機位置，ETC 點位是門架位置，都不是車輛當下的精確位置。</li>
+    <li><b>連線不是行駛路線</b>：兩點之間以直線相連，只表示時間先後，車輛實際可能走其他道路，或在中途停留。</li>
+    <li><b>距離是直線距離</b>：圖層摘要、點位資訊中的距離都是兩點間的直線距離，通常比實際道路距離短。</li>
+    <li><b>補上的座標</b>：ETC 原檔沒有座標的紀錄，座標是依高公局門架資料補上的，點位資訊中會明確標示。</li>
+    <li><b>無法定位的紀錄不在地圖上</b>：沒有座標也無法補上的紀錄不會顯示，圖層清單會出現「⚠ N 筆無法定位」，請點開查看，避免遺漏。</li>
+    <li><b>時間與時區</b>：時間以電腦的時區顯示；檔案中沒有註明時區的時間，視為電腦所在時區的時間。</li>
+    <li><b>移動中的位置是推算的</b>：時間軸播放時，兩筆紀錄間隔在 30 分鐘內，閃動圓點會在兩點間平滑移動，這只是畫面效果，不代表車輛當時真的在該位置。</li>
+  </ol>
+</section>
+
+<section id="h-faq">
+  <h3>8. 常見問題</h3>
+  <h4>匯入後有紀錄沒顯示在地圖上？</h4>
+  <p>沒有座標、座標為 0，或座標無法解析的紀錄不會顯示。圖層清單會出現「⚠ N 筆無法定位」，點開可看每一筆的時間、地點、原因和原檔列號。</p>
+  <figure><img src="docs/img/skip.jpg" alt="無法定位的紀錄清單" loading="lazy"><figcaption>無法定位的紀錄清單（範例資料）。</figcaption></figure>
+  <h4>欄位對應視窗顯示「時間無法解析」？</h4>
+  <p>請確認時間欄選對了。若日期和時間分在兩欄，要同時指定「時間欄」與「日期欄」。</p>
+  <h4>中文變成亂碼？</h4>
+  <p>工具會自動判斷 UTF-8 與 Big5 編碼。若仍是亂碼，請用 Excel 開啟後另存為「CSV UTF-8」或 .xlsx 再匯入。</p>
+  <h4>無法使用時間軸播放？</h4>
+  <p>匯入時沒有指定時間欄，或所有紀錄的時間都無法解析。請重新匯入並在欄位對應視窗指定時間欄。</p>
+  <h4>畫面太亂？</h4>
+  <p>可以關閉「連線」只看點位、在時間軸使用「畫面保留」只看最近的紀錄，或在圖層清單暫時隱藏部分標的。</p>
+  <h4>地圖沒有顯示底圖？</h4>
+  <p>底圖需要網路連線。若某一種底圖載入不出來，可在地圖右上角切換其他底圖。</p>
+  <h4>KMZ 檔無法匯入？</h4>
+  <p>KMZ 是壓縮檔，請先解壓縮，取出其中的 .kml 檔再匯入。</p>
+</section>
+
+<section id="h-safety">
+  <h3>9. 資料安全與來源</h3>
+  <ul>
+    <li><b>資料不會上傳</b>：匯入的檔案只在您自己的瀏覽器中讀取與處理，不會傳送到任何伺服器。關閉或重新整理網頁後，資料就會清除。</li>
+    <li><b>需要網路的部分</b>：地圖底圖與網頁所需的程式元件需要網路下載，但不會帶有您的資料。</li>
+    <li><b>ETC 門架座標</b>：交通部高速公路局「國道計費門架座標及里程牌價表」<span id="helpGantryVer"></span>，依政府資料開放授權條款第1版使用。</li>
+    <li><b>底圖</b>：OpenStreetMap、內政部國土測繪中心、Esri。</li>
+  </ul>
+</section>
+
+      </article>
+    </div>
+  </div>
+</dialog>
+
+<div id="toasts"></div>
+
+<script>
+'use strict';
+/* =========================================================
+ *  共用工具
+ * ========================================================= */
+const $ = s => document.querySelector(s);
+const PALETTE = ['#e6194b','#4363d8','#3cb44b','#f58231','#911eb4','#0e9aa7','#f032e6','#9a6324','#808000','#000075'];
+const pad = n => String(n).padStart(2,'0');
+function fmt(ms){ if(ms==null||!isFinite(ms)) return '—'; const d=new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; }
+function fmtDur(ms){ ms=Math.abs(ms); const s=Math.round(ms/1000); if(s<60) return s+' 秒'; const m=Math.floor(s/60); if(m<60) return m+' 分 '+(s%60)+' 秒'; const h=Math.floor(m/60); if(h<24) return h+' 小時 '+(m%60)+' 分'; const d=Math.floor(h/24); return d+' 天 '+(h%24)+' 小時'; }
+function fmtDist(m){ return m<1000 ? Math.round(m)+' m' : (m/1000).toFixed(m<10000?2:1)+' km'; }
+function esc(s){ return String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function haversine(a,b){ const R=6371008.8, r=Math.PI/180; const dLat=(b.lat-a.lat)*r, dLon=(b.lon-a.lon)*r; const x=Math.sin(dLat/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dLon/2)**2; return 2*R*Math.asin(Math.min(1,Math.sqrt(x))); }
+function lowerBound(a,x){ let lo=0,hi=a.length; while(lo<hi){ const m=(lo+hi)>>1; if(a[m]<x) lo=m+1; else hi=m; } return lo; }
+function upperBound(a,x){ let lo=0,hi=a.length; while(lo<hi){ const m=(lo+hi)>>1; if(a[m]<=x) lo=m+1; else hi=m; } return lo; }
+function toHalfWidth(s){ return s.replace(/[\uFF01-\uFF5E]/g, c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).replace(/\u3000/g,' '); }
+function toast(msg, ms=4500){ const t=document.createElement('div'); t.className='toast'; t.textContent=msg; $('#toasts').appendChild(t); setTimeout(()=>t.remove(), ms); }
+function hexRgb(h){ const n=parseInt(h.slice(1),16); return [n>>16&255,n>>8&255,n&255]; }
+function shade(hex,f){ // 同一標的顏色的深淺：f=0 最早（淺），f=1 最晚（深）
+  const c=hexRgb(hex), light=c.map(v=>v+(255-v)*0.7), dark=c.map(v=>v*0.8);
+  return `rgb(${light.map((v,i)=>Math.round(v+(dark[i]-v)*f)).join(',')})`;
+}
+
+/* =========================================================
+ *  解析：時間 / 座標
+ * ========================================================= */
+function excelSerialToMs(v){ // Excel 序號視為本機時間
+  const d=new Date(Date.UTC(1899,11,30)+Math.round(v*86400000));
+  return new Date(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate(),d.getUTCHours(),d.getUTCMinutes(),d.getUTCSeconds(),d.getUTCMilliseconds()).getTime();
+}
+function numToTime(n){
+  if(!isFinite(n)) return null;
+  if(n>=1e12 && n<1e14) return n;            // Unix 毫秒
+  if(n>=1e9 && n<1e11) return n*1000;        // Unix 秒
+  if(n>20000 && n<80000) return excelSerialToMs(n); // Excel 日期序號
+  return null;
+}
+function parseTz(rest){
+  if(!rest) return null;
+  const m=rest.match(/^\(?\s*(Z|UTC|GMT)?\s*(?:([+-])\s*(\d{1,2})(?::?(\d{2}))?)?\s*\)?/i);
+  if(!m || (!m[1] && !m[2])) return null;
+  if(!m[2]) return 0;
+  return (m[2]==='-'?-1:1)*((+m[3])*60 + (+(m[4]||0)));
+}
+const TIME_TAIL='(?:[ T]+(\\d{1,2}):(\\d{1,2})(?::(\\d{1,2})(?:[.,](\\d+))?)?)?';
+const RE_YMD=new RegExp('^(\\d{2,4})[/\\-.](\\d{1,2})[/\\-.](\\d{1,2})(?!\\d)'+TIME_TAIL);
+const RE_DMY=new RegExp('^(\\d{1,2})[/\\-.](\\d{1,2})[/\\-.](\\d{4})(?!\\d)'+TIME_TAIL);
+function parseTime(v){
+  if(v==null||v==='') return null;
+  if(v instanceof Date) return isNaN(v)?null:v.getTime();
+  if(typeof v==='number') return numToTime(v);
+  let s=toHalfWidth(String(v)).trim(); if(!s) return null;
+  if(/^[+-]?\d+(\.\d+)?$/.test(s)) return numToTime(parseFloat(s));
+  let ampm=null;
+  s=s.replace(/(上午|早上|凌晨|下午|晚上|中午|\bAM\b|\bPM\b|a\.m\.|p\.m\.)/ig, m=>{ ampm=/下午|晚上|中午|pm|p\.m\./i.test(m)?'pm':'am'; return ' '; });
+  s=s.replace(/[年月]/g,'/').replace(/[日号號]/g,' ').replace(/[時时点點]/g,':').replace(/分/g,':').replace(/秒/g,' ').replace(/\s+/g,' ').trim();
+  let m, y, mo, d;
+  if((m=s.match(RE_YMD))){
+    y=+m[1]; mo=+m[2]; d=+m[3];
+    if(m[1].length===3) y+=1911;          // 民國年，例如 115/12/01
+    else if(m[1].length===2) y+=2000;
+  } else if((m=s.match(RE_DMY))){
+    const a=+m[1], b=+m[2]; y=+m[3];
+    if(a>12){ d=a; mo=b; } else { mo=a; d=b; }
+  }
+  if(m){
+    let h=+(m[4]||0); const mi=+(m[5]||0), sec=+(m[6]||0), ms=m[7]?Math.round(+('0.'+m[7])*1000):0;
+    if(ampm==='pm' && h<12) h+=12;
+    if(ampm==='am' && h===12) h=0;
+    if(mo<1||mo>12||d<1||d>31||h>23||mi>59||sec>60) return null;
+    const tz=parseTz(s.slice(m[0].length).replace(/^:+/,'').trim());
+    if(tz!=null) return Date.UTC(y,mo-1,d,h,mi,sec,ms)-tz*60000;
+    return new Date(y,mo-1,d,h,mi,sec,ms).getTime();
+  }
+  const p=Date.parse(s); return isNaN(p)?null:p;
+}
+function fracToHMS(f){ const s=Math.round(f*86400); return `${pad(Math.floor(s/3600))}:${pad(Math.floor(s/60)%60)}:${pad(s%60)}`; }
+function combineDT(dv,tv){
+  const e=v=>v==null||v==='';
+  if(e(dv)) return tv; if(e(tv)) return dv;
+  if(typeof dv==='number' && typeof tv==='number') return tv<1 ? dv+tv : tv;
+  const ds=typeof dv==='number' ? fmt(excelSerialToMs(dv)).slice(0,10) : String(dv).trim().replace(/[ T]\d{1,2}:\d{2}(:\d{2})?.*$/,'');
+  const ts=typeof tv==='number' ? (tv<1?fracToHMS(tv):String(tv)) : String(tv).trim();
+  return ds+' '+ts;
+}
+function parseCoord(v){
+  if(v==null||v==='') return NaN;
+  if(typeof v==='number') return v;
+  const s=toHalfWidth(String(v)).trim();
+  if(/^[+-]?\d+(\.\d+)?$/.test(s)) return parseFloat(s);
+  if(/\d\.\d+\s*[,;]\s*[+-]?\d/.test(s)) return NaN; // 看起來是「緯度,經度」合併欄
+  const nums=s.match(/\d+(?:\.\d+)?/g); if(!nums||nums.length>3) return NaN;
+  let val=+nums[0]; if(nums.length>1) val+=(+nums[1])/60; if(nums.length>2) val+=(+nums[2])/3600;
+  const neg=/^-/.test(s) || /^[SW]|[SW]\s*$|南|西/i.test(s);
+  return neg?-val:val;
+}
+function parsePair(v){
+  if(Array.isArray(v)) return [parseCoord(v[0]),parseCoord(v[1])];
+  if(v==null||v==='') return [NaN,NaN];
+  const s=toHalfWidth(String(v)).replace(/[()\[\]{}（）]/g,' ').replace(/、/g,',').trim();
+  let parts=s.split(/\s*[,;]\s*/).filter(Boolean);
+  if(parts.length<2) parts=s.split(/\s+/).filter(Boolean);
+  if(parts.length<2) return [NaN,NaN];
+  let a=parseCoord(parts[0]), b=parseCoord(parts[1]);
+  if(Math.abs(a)>90 && Math.abs(b)<=90) [a,b]=[b,a]; // 若為「經度,緯度」順序則交換
+  return [a,b];
+}
+const validLL=(lat,lon)=>isFinite(lat)&&isFinite(lon)&&Math.abs(lat)<=90&&Math.abs(lon)<=180&&!(lat===0&&lon===0);
+const ENT={'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&#39;':"'",'&apos;':"'",'&nbsp;':' '};
+const decodeEnt=s=>s.replace(/&(?:amp|lt|gt|quot|apos|nbsp|#39);/g,m=>ENT[m]); // 匯出檔中的 &amp; 等字元還原
+
+/* =========================================================
+ *  資料來源類型（以點位形狀區分）
+ * ========================================================= */
+const SOURCES=['車辨','ETC','手機定位','GPS','其他'];
+const SHAPE={'車辨':'circle','ETC':'square','手機定位':'triangle','GPS':'diamond','其他':'down'};
+const SHAPE_PTS={ // 以半徑 1 為單位的多邊形頂點
+  square:[[-.88,-.88],[.88,-.88],[.88,.88],[-.88,.88]],
+  triangle:[[0,-1.2],[1.08,.75],[-1.08,.75]],
+  diamond:[[0,-1.2],[1.2,0],[0,1.2],[-1.2,0]],
+  down:[[-1.08,-.75],[1.08,-.75],[0,1.2]]
+};
+function shapeSvg(src,color,size=12){
+  const sh=SHAPE[src]||'circle', c=size/2, r=size/2-1.2;
+  const body=sh==='circle'?`<circle cx="${c}" cy="${c}" r="${r}"/>`
+    :`<polygon points="${SHAPE_PTS[sh].map(([x,y])=>`${(c+x*r*.95).toFixed(1)},${(c+y*r*.95).toFixed(1)}`).join(' ')}"/>`;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="vertical-align:-1px;flex:none" fill="${color}" stroke="${color}" stroke-width="1">${body}</svg>`;
+}
+// Leaflet 的 canvas 只畫圓形，這裡擴充成可畫方形、三角形、菱形
+const ShapeMarker=L.CircleMarker.extend({
+  options:{shape:'circle'},
+  _updatePath(){
+    const rd=this._renderer, sh=this.options.shape;
+    if(sh==='circle'||!rd._ctx) return rd._updateCircle(this);
+    if(!rd._drawing||this._empty()) return;
+    const p=this._point, s=this._radius, ctx=rd._ctx;
+    ctx.beginPath();
+    SHAPE_PTS[sh].forEach(([x,y],i)=>ctx[i?'lineTo':'moveTo'](p.x+x*s,p.y+y*s));
+    ctx.closePath();
+    rd._fillStroke(ctx,this);
+  }
+});
+
+/* =========================================================
+ *  ETC 門架座標（高公局開放資料，data/etc-gantries.js）
+ * ========================================================= */
+const normGName=s=>toHalfWidth(decodeEnt(String(s??''))).replace(/\s/g,'').replace(/臺/g,'台');
+const GANTRY=(()=>{
+  const g=window.ETC_GANTRIES; if(!g||!Array.isArray(g.list)) return null;
+  const byId=new Map(), byKey=new Map(), byName=new Map();
+  for(const [id,lat,lon,a,b] of g.list){
+    const rec={id,lat,lon,name:`${a}-${b}`};
+    byId.set(id.replace(/[^0-9A-Za-z]/g,'').toUpperCase(),rec);
+    const m=id.match(/^(\w{3})-R?(\d+(?:\.\d+)?)([NSEW])$/i);
+    if(m){ const k=`${m[1].toUpperCase()}|${(+m[2]).toFixed(1)}|${m[3].toUpperCase()}`; if(!byKey.has(k)||!/-R/i.test(id)) byKey.set(k,rec); }
+    byName.set(normGName(rec.name)+'|'+id.slice(-1).toUpperCase(),rec);
+  }
+  return {byId,byKey,byName,updated:g.updated,count:g.list.length};
+})();
+function hwCode(v){ // 國道名稱 → 門架編號前綴
+  const s=toHalfWidth(String(v??'')).replace(/\s/g,'');
+  if(/^0?\d{1,2}[FHA]$/i.test(s)) return s.toUpperCase().padStart(3,'0');
+  if(/高架/.test(s)) return '01H';
+  if(/(三|3)甲/.test(s)) return '03A';
+  if(/(?:^|[^0-9])(一|1)號?$|國道(一|1)號/.test(s)) return '01F';
+  if(/(?:^|[^0-9])(三|3)號?$|國道(三|3)號/.test(s)) return '03F';
+  if(/(?:^|[^0-9])(五|5)號?$|國道(五|5)號/.test(s)) return '05F';
+  return null;
+}
+function dirCode(v){ const s=String(v??''); return /北|^N/i.test(s)?'N':/南|^S/i.test(s)?'S':/東|^E/i.test(s)?'E':/西|^W/i.test(s)?'W':null; }
+function lookupGantry(row,etc){
+  if(!GANTRY||!etc) return null;
+  if(etc.id>=0){ const r=GANTRY.byId.get(String(row[etc.id]??'').replace(/[^0-9A-Za-z]/g,'').toUpperCase()); if(r) return r; }
+  const dir=etc.dir>=0?dirCode(row[etc.dir]):null;
+  if(etc.hw>=0&&etc.km>=0&&dir){
+    const code=hwCode(row[etc.hw]), km=parseFloat(row[etc.km]);
+    if(code&&isFinite(km)){ const r=GANTRY.byKey.get(`${code}|${km.toFixed(1)}|${dir}`); if(r) return r; }
+  }
+  if(etc.name>=0&&dir){ const r=GANTRY.byName.get(normGName(row[etc.name])+'|'+dir); if(r) return r; }
+  return null;
+}
+
+/* =========================================================
+ *  欄位自動辨識
+ * ========================================================= */
+const KW={
+  pair:[/經緯度/,/经纬度/,/座標/,/坐標/,/坐标/,/位置/,/coordinate/,/location/,/^gps$/,/latlon/,/latlng/,/position/],
+  lat:[/^lat$/,/latitude/,/^緯度/,/^纬度/,/^gpslat/,/^y$/],
+  lon:[/^lon$/,/^lng$/,/^long$/,/longitude/,/^經度/,/^经度/,/^gpslon/,/^gpslng/,/^x$/],
+  time:[/時間/,/时间/,/time/,/時戳/,/^utc$/],
+  date:[/日期/,/^date$/],
+  label:[/備註/,/备注/,/地點/,/地址/,/說明/,/描述/,/address/,/desc/,/note/,/label/,/^name$/,/名稱/],
+  group:[/車號/,/车号/,/車牌/,/plate/,/門號/,/手機/,/imei/,/裝置/,/device/,/對象/,/目標/],
+  gid:[/門架編號/,/門架代碼/,/門架代號/,/門架id/,/gantry/],
+  gname:[/門架名稱/,/門架/,/路段/],
+  hw:[/國道/,/highway/],
+  km:[/公里/,/里程/,/^km$/,/mileage/],
+  dir:[/方向/,/direction/]
+};
+const norm=h=>String(h??'').toLowerCase().replace(/[\s_\-.()（）\[\]/\\:：]/g,'');
+const hit=(key,name)=>KW[key].some(re=>re.test(norm(name)));
+function colNames(rows,h){
+  let n=0; for(let r=h;r<Math.min(rows.length,h+300);r++) n=Math.max(n,(rows[r]||[]).length);
+  const hdr=rows[h]||[]; const seen={};
+  return Array.from({length:n},(_,i)=>{
+    let nm=(hdr[i]==null||String(hdr[i]).trim()==='')?`第${i+1}欄`:String(hdr[i]).trim();
+    if(seen[nm]){ seen[nm]++; nm=`${nm}(${seen[nm]})`; } else seen[nm]=1;
+    return nm;
+  });
+}
+function detectHeaderRow(rows){
+  let best=0, bestScore=0;
+  for(let r=0;r<Math.min(rows.length,30);r++){
+    const row=rows[r]||[]; let sc=0;
+    row.forEach(c=>{ if(typeof c==='string' && c.trim() && ['pair','lat','lon','time','date'].some(k=>hit(k,c))) sc++; });
+    if(sc>bestScore){ bestScore=sc; best=r; }
+  }
+  return {row:best, score:bestScore};
+}
+function detectColumns(rows,h){
+  const names=colNames(rows,h), n=names.length;
+  const sample=rows.slice(h+1,h+301);
+  const col=i=>sample.map(r=>r?r[i]:'').filter(v=>v!==''&&v!=null);
+  const ratio=(vals,fn)=>vals.length?vals.filter(fn).length/vals.length:0;
+  const pairOk=v=>{ const [a,b]=parsePair(v); return validLL(a,b); };
+  const r={mode:'split',lat:-1,lon:-1,pair:-1,time:-1,date:-1,label:-1,group:-1};
+  // 1. 合併座標欄
+  for(let i=0;i<n;i++) if(hit('pair',names[i]) && ratio(col(i),pairOk)>0.6){ r.pair=i; break; }
+  // 2. 分開的緯度、經度欄
+  for(let i=0;i<n;i++){
+    if(i===r.pair || hit('pair',names[i])) continue;
+    const vals=col(i);
+    if(r.lat<0 && hit('lat',names[i]) && ratio(vals,v=>{const x=parseCoord(v);return isFinite(x)&&Math.abs(x)<=90;})>0.6) r.lat=i;
+    else if(r.lon<0 && hit('lon',names[i]) && ratio(vals,v=>{const x=parseCoord(v);return isFinite(x)&&Math.abs(x)<=180;})>0.6) r.lon=i;
+  }
+  // 3. 依資料內容推測（沒有可辨識的欄名時）
+  if(r.pair<0 && (r.lat<0||r.lon<0)){
+    for(let i=0;i<n;i++){ const vals=col(i); if(vals.some(v=>typeof v==='string'&&/[,;]/.test(v)) && ratio(vals,pairOk)>0.8){ r.pair=i; break; } }
+  }
+  if(r.pair<0 && (r.lat<0||r.lon<0)){
+    const dec=i=>{ const vals=col(i); return vals.length && ratio(vals,v=>/^-?\d{1,3}\.\d{3,}$/.test(String(v).trim()))>0.9 ? vals.map(Number) : null; };
+    const cands=[]; for(let i=0;i<n;i++){ const v=dec(i); if(v) cands.push({i,max:Math.max(...v.map(Math.abs))}); }
+    const la=cands.find(c=>c.max<=90), lo=cands.find(c=>c!==la && c.max<=180);
+    if(la&&lo){ r.lat=la.i; r.lon=lo.i; }
+  }
+  r.mode=(r.lat>=0&&r.lon>=0)?'split':'pair';
+  // 4. 時間
+  const timeOk=v=>parseTime(v)!=null;
+  const clockOnly=v=>(typeof v==='number'&&v>=0&&v<1)||/^\d{1,2}:\d{2}/.test(String(v).trim());
+  for(let i=0;i<n;i++) if(hit('time',names[i]) && ratio(col(i),timeOk)>0.6){ r.time=i; break; }
+  if(r.time<0){
+    for(let i=0;i<n;i++) if(hit('time',names[i]) && ratio(col(i),clockOnly)>0.6){
+      r.time=i;
+      for(let j=0;j<n;j++) if(j!==i && hit('date',names[j])){ r.date=j; break; }
+      break;
+    }
+  }
+  if(r.time<0) for(let i=0;i<n;i++) if(hit('date',names[i]) && ratio(col(i),timeOk)>0.6){ r.time=i; break; }
+  if(r.time<0) for(let i=0;i<n;i++){ const vals=col(i); if(vals.length && ratio(vals,v=>typeof v==='string'&&/\d[/\-.年]\d/.test(v)&&/\d:\d/.test(v)&&timeOk(v))>0.8){ r.time=i; break; } }
+  // 5. 標籤、分組
+  const used=new Set([r.lat,r.lon,r.pair,r.time,r.date]);
+  for(let i=0;i<n;i++) if(!used.has(i) && hit('label',names[i])){ r.label=i; break; }
+  for(let i=0;i<n;i++) if(!used.has(i) && i!==r.label && hit('group',names[i])){
+    const distinct=new Set(rows.slice(h+1).map(x=>x?String(x[i]??'').trim():'').filter(Boolean));
+    if(distinct.size>=1 && distinct.size<=30){ r.group=i; break; }
+  }
+  // 6. ETC 門架欄位（用來補齊缺少的座標）
+  const findCol=(key,skip=[])=>{ for(let i=0;i<n;i++) if(!skip.includes(i)&&hit(key,names[i])) return i; return -1; };
+  const etc={id:findCol('gid')}; etc.name=findCol('gname',[etc.id]); etc.hw=findCol('hw'); etc.km=findCol('km'); etc.dir=findCol('dir');
+  r.etc=(etc.id>=0||(etc.hw>=0&&etc.km>=0&&etc.dir>=0)||(etc.name>=0&&etc.dir>=0))?etc:null;
+  // 7. 資料來源類型（預設值，使用者可在對話框改）
+  r.src=r.etc?'ETC':(r.group>=0&&/車號|车号|車牌|plate/.test(norm(names[r.group]))?'車辨':'GPS');
+  return r;
+}
+function extractPoints(rows,h,mp,names){
+  const pts=[], skipped=[]; let bad=0, noTime=0, filled=0;
+  const useTime=mp.time>=0||mp.date>=0;
+  const src=mp.src||'GPS';
+  for(let r=h+1;r<rows.length;r++){
+    const row=rows[r]; if(!row||row.every(v=>v===''||v==null)) continue;
+    const t=useTime ? parseTime(combineDT(mp.date>=0?row[mp.date]:null, mp.time>=0?row[mp.time]:null)) : null;
+    const label=mp.label>=0?String(row[mp.label]??'').trim():'';
+    const group=mp.group>=0?String(row[mp.group]??'').trim():'';
+    const props={}; names.forEach((nm,i)=>{ const v=row[i]; if(v!==''&&v!=null) props[nm]=v; });
+    let lat=NaN, lon=NaN, rawC='';
+    if(mp.mode==='pair'){ if(mp.pair>=0){ rawC=String(row[mp.pair]??''); [lat,lon]=parsePair(row[mp.pair]); } }
+    else if(mp.lat>=0&&mp.lon>=0){ rawC=String(row[mp.lat]??'')+String(row[mp.lon]??''); lat=parseCoord(row[mp.lat]); lon=parseCoord(row[mp.lon]); }
+    let coordSrc='';
+    if(!validLL(lat,lon)){
+      const g=lookupGantry(row,mp.etc);
+      if(g){ lat=g.lat; lon=g.lon; coordSrc=`原檔無座標，依高公局門架資料補上（${g.id} ${g.name}）`; filled++; }
+      else{
+        bad++;
+        const reason=(/^[\s0.,()]*$/.test(rawC)?'無座標':'座標無法解析')+(mp.etc?'，門架資料也查無對應':'');
+        skipped.push({t,label,group,src,reason,row:r+1,props});
+        continue;
+      }
+    }
+    if(useTime && t==null) noTime++;
+    pts.push({lat,lon,t,label,group,src,coordSrc,props});
+  }
+  return {pts,bad,noTime,filled,skipped};
+}
+
+/* =========================================================
+ *  解析：GPX / KML / GeoJSON
+ * ========================================================= */
+function xmlDoc(text){ const d=new DOMParser().parseFromString(text,'application/xml'); if(d.getElementsByTagName('parsererror').length) throw new Error('XML 格式錯誤'); return d; }
+const byTag=(el,tag)=>el.getElementsByTagNameNS('*',tag);
+const txt=(el,tag)=>{ const e=byTag(el,tag)[0]; return e?e.textContent.trim():''; };
+function parseGPX(text){
+  const d=xmlDoc(text), pts=[];
+  for(const tag of ['trkpt','rtept','wpt']) for(const el of byTag(d,tag)){
+    const lat=+el.getAttribute('lat'), lon=+el.getAttribute('lon'); if(!validLL(lat,lon)) continue;
+    const props={}; for(const c of el.children) if(!c.children.length && c.textContent.trim()) props[c.localName]=c.textContent.trim();
+    pts.push({lat,lon,t:parseTime(txt(el,'time')),label:txt(el,'name')||txt(el,'desc'),props});
+  }
+  return pts;
+}
+function parseKML(text){
+  const d=xmlDoc(text), pts=[];
+  for(const pm of byTag(d,'Placemark')){
+    const name=txt(pm,'name'), props={};
+    if(name) props['名稱']=name;
+    for(const dt of byTag(pm,'Data')) props[dt.getAttribute('name')]=txt(dt,'value');
+    for(const sd of byTag(pm,'SimpleData')) props[sd.getAttribute('name')]=sd.textContent.trim();
+    const desc=txt(pm,'description'); if(desc) props['描述']=desc.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim().slice(0,300);
+    const tracks=byTag(pm,'Track');
+    if(tracks.length){
+      for(const tr of tracks){
+        const whens=[...byTag(tr,'when')].map(e=>e.textContent.trim());
+        [...byTag(tr,'coord')].forEach((c,i)=>{ const [lon,lat]=c.textContent.trim().split(/\s+/).map(Number); if(validLL(lat,lon)) pts.push({lat,lon,t:parseTime(whens[i]),label:name,props:{...props}}); });
+      }
+      continue;
+    }
+    const t=parseTime(txt(pm,'when')||txt(pm,'begin'));
+    for(const c of byTag(pm,'coordinates')){
+      const cs=c.textContent.trim().split(/\s+/).filter(Boolean);
+      cs.forEach(s=>{ const [lon,lat]=s.split(',').map(Number); if(validLL(lat,lon)) pts.push({lat,lon,t:cs.length===1?t:null,label:name,props:{...props}}); });
+    }
+  }
+  return pts;
+}
+function parseGeoJSON(o){
+  const feats=o.type==='FeatureCollection'?o.features:o.type==='Feature'?[o]:o.type?[{geometry:o,properties:{}}]:[];
+  const pts=[];
+  for(const f of feats||[]){
+    const g=f.geometry; if(!g) continue; const pr=f.properties||{};
+    const keys=Object.keys(pr);
+    const tk=keys.find(k=>hit('time',k)&&typeof pr[k]!=='object');
+    const lk=keys.find(k=>hit('label',k)&&typeof pr[k]!=='object');
+    const props={}; keys.forEach(k=>{ if(pr[k]!=null&&typeof pr[k]!=='object') props[k]=pr[k]; });
+    const add=(c,t)=>{ const [lon,lat]=c; if(validLL(lat,lon)) pts.push({lat,lon,t,label:lk?String(pr[lk]):'',props}); };
+    const ts=pr.coordTimes||pr.times;
+    if(g.type==='Point') add(g.coordinates,tk?parseTime(pr[tk]):null);
+    else if(g.type==='MultiPoint'||g.type==='LineString') g.coordinates.forEach((c,i)=>add(c,Array.isArray(ts)?parseTime(ts[i]):null));
+    else if(g.type==='MultiLineString') g.coordinates.forEach((ln,j)=>ln.forEach((c,i)=>add(c,Array.isArray(ts)&&Array.isArray(ts[j])?parseTime(ts[j][i]):null)));
+  }
+  return pts;
+}
+function objectsToRows(arr){
+  const keys=[]; const seen=new Set();
+  arr.forEach(o=>o&&typeof o==='object'&&Object.keys(o).forEach(k=>{ if(!seen.has(k)){ seen.add(k); keys.push(k); } }));
+  return [keys,...arr.map(o=>keys.map(k=>o==null||o[k]==null?'':(typeof o[k]==='object'?JSON.stringify(o[k]):o[k])))];
+}
+function decodeText(buf){
+  const u8=new Uint8Array(buf);
+  if(u8[0]===0xFF&&u8[1]===0xFE) return new TextDecoder('utf-16le').decode(buf);
+  if(u8[0]===0xFE&&u8[1]===0xFF) return new TextDecoder('utf-16be').decode(buf);
+  try{ return new TextDecoder('utf-8',{fatal:true}).decode(buf).replace(/^\uFEFF/,''); }
+  catch(e){ return new TextDecoder('big5').decode(buf); } // 台灣常見的 Big5 編碼 CSV
+}
+
+/* =========================================================
+ *  地圖
+ * ========================================================= */
+const map=L.map('map',{preferCanvas:true,zoomControl:true}).setView([23.7,121],7);
+const renderer=L.canvas({padding:0.5,tolerance:4});
+const baseLayers={
+  'OpenStreetMap':L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:20,maxNativeZoom:19,attribution:'&copy; OpenStreetMap contributors'}),
+  '國土測繪通用電子地圖':L.tileLayer('https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}',{maxZoom:20,maxNativeZoom:18,attribution:'內政部國土測繪中心'}),
+  '國土測繪正射影像':L.tileLayer('https://wmts.nlsc.gov.tw/wmts/PHOTO2/default/GoogleMapsCompatible/{z}/{y}/{x}',{maxZoom:20,maxNativeZoom:19,attribution:'內政部國土測繪中心'}),
+  'Esri 衛星影像':L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,maxNativeZoom:19,attribution:'Esri'})
+};
+baseLayers['OpenStreetMap'].addTo(map);
+L.control.layers(baseLayers,null,{position:'topright'}).addTo(map);
+L.control.scale({imperial:false}).addTo(map);
+const legend=L.control({position:'bottomright'});
+legend.onAdd=()=>{ const d=L.DomUtil.create('div','legend'); d.id='legend'; d.style.display='none'; return d; };
+legend.addTo(map);
+
+/* =========================================================
+ *  狀態
+ * ========================================================= */
+const S={
+  datasets:[], mode:'all',
+  T:null, tMin:null, tMax:null, times:new Float64Array(0),
+  playing:false, lastFrame:0, idxF:0,
+  playMode:'time', speedSel:'auto', pps:5,
+  keepMode:'all', keepN:20, keepMs:3*86400000,   // 畫面保留：全部 / 最近幾筆 / 最近一段時間
+  loop:false, skipGaps:true, follow:true,
+  showLine:true, showPts:true, gradient:true,
+  interpMax:30*60*1000   // 兩點間隔 30 分鐘內才內插移動位置
+};
+let dsSeq=0;
+
+function curIcon(color){ return L.divIcon({className:'cur-icon',html:`<div class="pulse" style="--c:${color}"></div>`,iconSize:[22,22],iconAnchor:[11,11]}); }
+function seIcon(color,text){ return L.divIcon({className:'se-icon',html:`<div style="background:${color}">${text}</div>`,iconSize:[22,22],iconAnchor:[11,11]}); }
+
+// 標的識別鍵：忽略大小寫、空白與連字號，例如「AAA-0001」與「AAA0001」視為同一台車
+const targetKey=s=>toHalfWidth(String(s??'')).toUpperCase().replace(/[\s\-_.‧・－]/g,'');
+function addDataset(name,raw,skipped=[]){
+  const key=targetKey(name);
+  let ds=S.datasets.find(d=>d.key===key);
+  if(ds){ // 同一標的：合併到既有圖層
+    map.removeLayer(ds.group);
+    const seen=new Set(ds.raw.map(pointSig));
+    ds.raw=ds.raw.concat(raw.filter(p=>!seen.has(pointSig(p)))); // 重複匯入同一份資料時不重複加入
+    const seenS=new Set(ds.skipped.map(skipSig));
+    ds.skipped=ds.skipped.concat(skipped.filter(s=>!seenS.has(skipSig(s))));
+  } else {
+    ds={id:++dsSeq,key,name,color:PALETTE[(dsSeq-1)%PALETTE.length],visible:true,raw:raw.slice(),skipped:skipped.slice()};
+    S.datasets.push(ds);
+  }
+  buildDataset(ds);
+  afterDatasetsChanged(true);
+  return ds;
+}
+const pointSig=p=>`${p.t}|${p.lat.toFixed(6)}|${p.lon.toFixed(6)}|${p.src}`;
+const skipSig=s=>`${s.t}|${s.label}|${s.src}|${s.row}`;
+function buildDataset(ds){
+  const raw=ds.raw;
+  const timed=raw.filter(p=>p.t!=null).sort((a,b)=>a.t-b.t);
+  const untimed=raw.filter(p=>p.t==null);
+  const points=timed.concat(untimed);
+  let dist=0;
+  for(let i=1;i<points.length;i++){
+    const d=haversine(points[i-1],points[i]); points[i].dist=d; dist+=d;
+    points[i].gap=i<timed.length?points[i].t-points[i-1].t:null;
+  }
+  if(points[0]){ points[0].dist=0; points[0].gap=null; }
+  // 同一座標的紀錄（例如同一支攝影機、同一座門架）
+  const sameMap=new Map();
+  points.forEach((p,i)=>{ const k=p.lat.toFixed(6)+','+p.lon.toFixed(6); if(!sameMap.has(k)) sameMap.set(k,[]); sameMap.get(k).push(i); p.key=k; });
+  const srcCount={}; points.forEach(p=>srcCount[p.src]=(srcCount[p.src]||0)+1);
+  Object.assign(ds,{points,sameMap,srcCount,timedCount:timed.length,dist,lo:0,hi:0,times:Float64Array.from(timed,p=>p.t)});
+  const color=ds.color;
+  ds.group=L.layerGroup();
+  if(ds.visible) ds.group.addTo(map);
+  ds.line=L.polyline([],{color,weight:3,opacity:.7,renderer,interactive:false}).addTo(ds.group);
+  ds.ptLayer=L.layerGroup().addTo(ds.group);
+  ds.markers=points.map((p,i)=>{
+    const m=new ShapeMarker([p.lat,p.lon],{renderer,shape:SHAPE[p.src]||'circle',radius:5,weight:1.2,color,fillColor:color,fillOpacity:.95});
+    m.on('click',()=>openPointPopup(ds,i));
+    return m;
+  });
+  ds.startM=ds.endM=null;
+  if(points.length){
+    ds.startM=L.marker([points[0].lat,points[0].lon],{icon:seIcon('#16a34a','起'),zIndexOffset:500,title:'起點'});
+    ds.endM=L.marker([points.at(-1).lat,points.at(-1).lon],{icon:seIcon('#dc2626','終'),zIndexOffset:500,title:'終點'});
+    ds.startM.on('click',()=>openPointPopup(ds,0));
+    ds.endM.on('click',()=>openPointPopup(ds,points.length-1));
+  }
+  ds.cur=L.marker([0,0],{icon:curIcon(color),zIndexOffset:1000,interactive:false});
+  ds.cur.bindTooltip(esc(ds.name),{permanent:true,direction:'right',offset:[12,0],className:'cur-label'});
+}
+function removeDataset(ds){
+  map.removeLayer(ds.group);
+  S.datasets=S.datasets.filter(d=>d!==ds);
+  afterDatasetsChanged(false);
+}
+function afterDatasetsChanged(fit){
+  refreshGlobal(); renderLayerList(); updateCurLabels();
+  if(S.mode==='timeline' && S.tMin==null) setMode('all');
+  refresh(true);
+  if(fit) fitAll();
+  $('#empty').style.display=S.datasets.length?'none':'';
+}
+function updateCurLabels(){ // 多個圖層時才顯示名稱標籤
+  const multi=S.datasets.filter(d=>d.visible).length>1;
+  S.datasets.forEach(ds=>{ const tt=ds.cur.getTooltip(); if(tt) tt.setContent(esc(ds.name)); ds.cur.getTooltip()?.getElement()?.style.setProperty('display',multi?'':'none'); ds.multi=multi; });
+}
+
+/* =========================================================
+ *  繪製
+ * ========================================================= */
+function refreshGlobal(){
+  const vis=S.datasets.filter(d=>d.visible);
+  let total=0; vis.forEach(d=>total+=d.timedCount);
+  const arr=new Float64Array(total); let k=0;
+  vis.forEach(d=>{ arr.set(d.times,k); k+=d.timedCount; });
+  arr.sort();
+  S.times=arr;
+  S.tMin=total?arr[0]:null; S.tMax=total?arr[total-1]:null;
+  if(S.T==null||S.tMin==null||S.T<S.tMin||S.T>S.tMax) S.T=S.tMin;
+  $('#tMinL').textContent=fmt(S.tMin); $('#tMaxL').textContent=fmt(S.tMax);
+  restyle(); drawHist(); updateLegend();
+}
+function restyle(){
+  S.datasets.forEach(ds=>{
+    const t0=ds.timedCount?ds.times[0]:0, span=ds.timedCount?ds.times[ds.timedCount-1]-t0:0;
+    ds.line.setStyle({color:ds.color});
+    ds.markers.forEach((m,i)=>{
+      const p=ds.points[i];
+      const c=(S.gradient&&p.t!=null&&span>0)?shade(ds.color,(p.t-t0)/span):ds.color;
+      m.setStyle({fillColor:c,color:ds.color});
+    });
+    ds.cur.setIcon(curIcon(ds.color));
+  });
+}
+function setRange(ds,lo,hi){
+  const g=ds.ptLayer, M=ds.markers;
+  for(let i=ds.lo;i<ds.hi;i++) if(i<lo||i>=hi) g.removeLayer(M[i]);
+  for(let i=lo;i<hi;i++) if(i<ds.lo||i>=ds.hi) g.addLayer(M[i]);
+  ds.lo=lo; ds.hi=hi;
+}
+function toggleLayer(group,layer,on){ if(!layer) return; const has=group.hasLayer(layer); if(on&&!has) group.addLayer(layer); else if(!on&&has) group.removeLayer(layer); }
+function refresh(forceInfo){
+  const tl=S.mode==='timeline'&&S.tMin!=null;
+  for(const ds of S.datasets){
+    if(!ds.visible){ if(map.hasLayer(ds.group)) map.removeLayer(ds.group); continue; }
+    if(!map.hasLayer(ds.group)) ds.group.addTo(map);
+    if(!tl){
+      setRange(ds,0,S.showPts?ds.points.length:0);
+      ds.line.setLatLngs(S.showLine?ds.points.map(p=>[p.lat,p.lon]):[]);
+      toggleLayer(ds.group,ds.cur,false);
+      toggleLayer(ds.group,ds.startM,ds.points.length>0);
+      toggleLayer(ds.group,ds.endM,ds.points.length>1);
+      ds.curPos=null; ds.curIdx=-1;
+      continue;
+    }
+    const T=S.T;
+    const hi=upperBound(ds.times,T);
+    const lo=S.keepMode==='count'?Math.max(0,hi-S.keepN)
+           :S.keepMode==='time'?lowerBound(ds.times,T-S.keepMs):0;
+    setRange(ds,S.showPts?lo:0,S.showPts?hi:0);
+    let pos=null;
+    const inWin=hi>lo; // 畫面保留範圍內至少有一筆紀錄，才顯示該標的
+    if(inWin){
+      const a=ds.points[hi-1]; pos=[a.lat,a.lon];
+      if(hi<ds.timedCount){
+        const b=ds.points[hi], gap=b.t-a.t;
+        if(gap>0&&gap<=S.interpMax){ const f=(T-a.t)/gap; pos=[a.lat+(b.lat-a.lat)*f,a.lon+(b.lon-a.lon)*f]; }
+      }
+    }
+    if(S.showLine){
+      const ll=[]; for(let i=lo;i<hi;i++){ const p=ds.points[i]; ll.push([p.lat,p.lon]); }
+      if(pos&&ll.length) ll.push(pos);
+      ds.line.setLatLngs(ll);
+    } else ds.line.setLatLngs([]);
+    toggleLayer(ds.group,ds.startM,false); toggleLayer(ds.group,ds.endM,false);
+    if(pos){ ds.cur.setLatLng(pos); toggleLayer(ds.group,ds.cur,true); const el=ds.cur.getTooltip()?.getElement(); if(el) el.style.display=ds.multi?'':'none'; }
+    else toggleLayer(ds.group,ds.cur,false);
+    ds.curPos=pos; ds.curIdx=hi-1; ds.inWin=inWin;
+  }
+  if(tl){ updateTimeUI(); if(S.playing&&S.follow) followCheck(); }
+  updateInfo(forceInfo);
+}
+function followCheck(){
+  const ps=S.datasets.filter(d=>d.visible&&d.curPos).map(d=>d.curPos);
+  if(!ps.length) return;
+  const inner=map.getBounds().pad(-0.18);
+  if(ps.every(p=>inner.contains(p))) return;
+  const b=L.latLngBounds(ps);
+  if(ps.length>1 && !map.getBounds().pad(-0.05).contains(b)) map.fitBounds(b.pad(0.4),{animate:true,maxZoom:map.getZoom()});
+  else map.panTo(b.getCenter(),{animate:true,duration:0.4});
+}
+function fitAll(){
+  const ll=[]; S.datasets.filter(d=>d.visible).forEach(d=>d.points.forEach(p=>ll.push([p.lat,p.lon])));
+  if(!ll.length) return;
+  map.fitBounds(L.latLngBounds(ll).pad(0.08),{maxZoom:17});
+}
+function updateLegend(){
+  const el=$('#legend'); if(!el) return;
+  const visAll=S.datasets.filter(d=>d.visible);
+  const vis=visAll.filter(d=>d.timedCount>1);
+  const srcs=SOURCES.filter(s=>visAll.some(d=>d.srcCount[s]));
+  const showGrad=S.gradient&&S.showPts&&vis.length, showShape=S.showPts&&srcs.length>1;
+  if(!showGrad&&!showShape){ el.style.display='none'; return; }
+  el.style.display='';
+  let h='';
+  if(showGrad) h+='<div>點位顏色深淺＝時間先後</div>'+vis.map(ds=>`<div class="lg-row"><span class="lg-nm" title="${esc(ds.name)}">${esc(ds.name)}</span><div class="lg-bar" style="background:linear-gradient(90deg,${shade(ds.color,0)},${shade(ds.color,1)})"></div></div>`).join('')
+    +'<div class="lg-lbl"><span style="margin-left:auto">淺＝較早　深＝較晚</span></div>';
+  if(showShape) h+=`<div class="lg-row" style="margin-top:${showGrad?6:0}px;gap:12px"><span>點位形狀＝資料來源</span></div><div class="lg-row" style="gap:12px;flex-wrap:wrap">${srcs.map(s=>`<span style="display:inline-flex;align-items:center;gap:4px">${shapeSvg(s,'#475569')}${s}</span>`).join('')}</div>`;
+  el.innerHTML=h;
+}
+function drawHist(){ // 重新計算各時段點位數量
+  const w=$('#hist').clientWidth; S.hist=null;
+  if(w&&S.tMin!=null&&S.tMax>S.tMin){
+    const bins=Math.max(10,Math.floor(w/3)), cnt=new Uint32Array(bins), span=S.tMax-S.tMin;
+    for(const t of S.times) cnt[Math.min(bins-1,Math.floor((t-S.tMin)/span*bins))]++;
+    let mx=0; for(const v of cnt) if(v>mx) mx=v;
+    S.hist={cnt,mx,bins};
+  }
+  paintHist();
+}
+function paintHist(){ // 已播放＝藍色（畫面保留範圍內較深），未播放＝灰色
+  const c=$('#hist'); const w=c.clientWidth, h=c.clientHeight; if(!w) return;
+  const dpr=window.devicePixelRatio||1;
+  if(c.width!==Math.round(w*dpr)||c.height!==Math.round(h*dpr)){ c.width=Math.round(w*dpr); c.height=Math.round(h*dpr); }
+  const g=c.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,w,h);
+  g.fillStyle='#f1f3f5'; g.fillRect(0,h-2,w,2);
+  if(!S.hist) return;
+  const {cnt,mx,bins}=S.hist, bw=w/bins, span=S.tMax-S.tMin;
+  const curB=S.T!=null?(S.T-S.tMin)/span*bins:0;
+  const keepB=S.keepMode==='time'?(S.T-S.keepMs-S.tMin)/span*bins:-Infinity;
+  for(let i=0;i<bins;i++){
+    if(!cnt[i]) continue;
+    const bh=Math.max(3,Math.sqrt(cnt[i]/mx)*h);
+    g.fillStyle=i>=curB?'#cbd5e1':(i+1<keepB?'#a5c0f5':'#2563eb');
+    g.fillRect(i*bw,h-bh,Math.max(1,bw-.6),bh);
+  }
+}
+
+/* =========================================================
+ *  資訊面板 / 點位彈窗
+ * ========================================================= */
+let infoStamp=0;
+function updateInfo(force){
+  const now=performance.now();
+  if(!force&&S.playing&&now-infoStamp<150) return;
+  infoStamp=now;
+  const el=$('#info');
+  const vis=S.datasets.filter(d=>d.visible);
+  if(!S.datasets.length){ el.innerHTML='<span class="muted">尚無資料</span>'; $('#infoTitle').textContent='資訊'; return; }
+  if(!vis.length){ el.innerHTML='<span class="muted">所有圖層皆已隱藏</span>'; return; }
+  if(S.mode!=='timeline'){
+    $('#infoTitle').textContent='圖層摘要';
+    el.innerHTML=vis.map(ds=>{
+      const t0=ds.timedCount?ds.times[0]:null, t1=ds.timedCount?ds.times[ds.timedCount-1]:null;
+      return `<div class="card"><div class="hd"><span class="dot" style="background:${ds.color}"></span>${esc(ds.name)}</div><dl>
+        <dt>點位</dt><dd>${ds.points.length} 筆${ds.timedCount<ds.points.length?`（含時間 ${ds.timedCount} 筆）`:''}，${ds.sameMap.size} 個不同位置</dd>
+        <dt>來源</dt><dd>${srcSummary(ds)}</dd>
+        ${ds.skipped.length?`<dt>未顯示</dt><dd><a class="warn skip-link" data-id="${ds.id}" href="#">${ds.skipped.length} 筆無法定位（查看）</a></dd>`:''}
+        <dt>開始</dt><dd>${fmt(t0)}</dd><dt>結束</dt><dd>${fmt(t1)}</dd>
+        <dt>歷時</dt><dd>${t0!=null?fmtDur(t1-t0):'—'}</dd>
+        <dt>連線距離</dt><dd>${fmtDist(ds.dist)}</dd></dl></div>`;
+    }).join('');
+    return;
+  }
+  $('#infoTitle').textContent='目前位置';
+  el.innerHTML=vis.map(ds=>{
+    const hd=`<div class="hd"><span class="dot" style="background:${ds.color}"></span>${esc(ds.name)}</div>`;
+    if(!ds.timedCount) return `<div class="card">${hd}<span class="muted">此圖層沒有時間資訊</span></div>`;
+    if(ds.curIdx<0) return `<div class="card">${hd}<span class="muted">尚未出現（第一筆 ${fmt(ds.times[0])}）</span></div>`;
+    const p=ds.points[ds.curIdx];
+    if(!ds.inWin) return `<div class="card">${hd}<span class="muted">此時段內無紀錄（最後一筆：${fmt(p.t)}）</span></div>`;
+    const ended=ds.curIdx===ds.timedCount-1&&S.T>p.t;
+    const next=ds.curIdx+1<ds.timedCount?ds.points[ds.curIdx+1]:null;
+    return `<div class="card">${hd}<dl>
+      <dt>最近紀錄</dt><dd>${fmt(p.t)}<br><span class="muted">${S.T-p.t<1000?'播放時間正好在此筆':'播放時間前 '+fmtDur(S.T-p.t)}${ended?'（已是最後一筆）':''}</span></dd>
+      <dt>來源</dt><dd style="display:flex;align-items:center;gap:4px">${shapeSvg(p.src,ds.color)}${esc(p.src)}</dd>
+      ${p.label?`<dt>地點</dt><dd>${esc(p.label)}</dd>`:''}
+      <dt>座標</dt><dd>${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}${p.coordSrc?'<br><span class="muted">（依高公局門架資料補上）</span>':''}</dd>
+      ${next?`<dt>下一筆</dt><dd>${fmt(next.t)}<span class="muted">（${fmtDur(next.t-p.t)}後，直線 ${fmtDist(haversine(p,next))}）</span></dd>`:''}
+      <dt>進度</dt><dd>第 ${ds.curIdx+1} / ${ds.timedCount} 筆</dd></dl></div>`;
+  }).join('');
+}
+function popupHtml(ds,i){
+  const p=ds.points[i];
+  let h=`<div class="pp"><div class="pp-h">${shapeSvg(p.src,ds.color)}${esc(ds.name)}<span>第 ${i+1} 筆</span></div><table>`;
+  h+=`<tr><th>時間</th><td>${fmt(p.t)}</td></tr>`;
+  h+=`<tr><th>資料來源</th><td>${esc(p.src)}</td></tr>`;
+  h+=`<tr><th>座標</th><td>${p.lat.toFixed(6)}, ${p.lon.toFixed(6)} <a href="https://www.google.com/maps?q=${p.lat},${p.lon}" target="_blank" rel="noopener">Google 地圖</a></td></tr>`;
+  if(p.coordSrc) h+=`<tr><th>座標來源</th><td class="warn">${esc(p.coordSrc)}</td></tr>`;
+  if(p.gap!=null) h+=`<tr><th>距前一筆</th><td>${fmtDur(p.gap)}，直線距離 ${fmtDist(p.dist)}</td></tr>`;
+  Object.entries(p.props||{}).slice(0,25).forEach(([k,v])=>{ const s=String(v); h+=`<tr><th>${esc(k)}</th><td>${esc(s.length>200?s.slice(0,200)+'…':s)}</td></tr>`; });
+  h+='</table>';
+  const same=ds.sameMap.get(p.key)||[];
+  if(same.length>1){
+    h+=`<div class="same"><b>此位置共 ${same.length} 筆紀錄</b>`;
+    const multiSrc=Object.keys(ds.srcCount).length>1;
+    same.slice(0,200).forEach(j=>{ h+=`<a data-ds="${ds.id}" data-i="${j}" class="${j===i?'cur':''}">${fmt(ds.points[j].t)}${multiSrc?`　<span class="muted">${esc(ds.points[j].src)}</span>`:''}</a>`; });
+    if(same.length>200) h+=`<span class="muted">…其餘 ${same.length-200} 筆省略</span>`;
+    h+='</div>';
+  }
+  return h+'</div>';
+}
+function openPointPopup(ds,i){
+  const p=ds.points[i];
+  L.popup({maxWidth:360,autoPanPadding:[30,30]}).setLatLng([p.lat,p.lon]).setContent(popupHtml(ds,i)).openOn(map);
+}
+map.on('popupopen',e=>{
+  e.popup.getElement().querySelectorAll('.same a').forEach(a=>a.addEventListener('click',()=>{
+    const ds=S.datasets.find(d=>d.id===+a.dataset.ds); const i=+a.dataset.i; if(!ds) return;
+    if(S.mode==='timeline'&&ds.points[i].t!=null){ pause(); S.T=ds.points[i].t; S.idxF=idxFromT(S.T); refresh(true); }
+    openPointPopup(ds,i);
+  }));
+});
+
+/* =========================================================
+ *  圖層清單
+ * ========================================================= */
+function srcSummary(ds){
+  return SOURCES.filter(s=>ds.srcCount[s]).map(s=>`<span style="white-space:nowrap">${shapeSvg(s,ds.color,11)} ${s} ${ds.srcCount[s]} 筆</span>`).join('　')||'0 筆';
+}
+function openSkipList(ds){
+  const list=ds.skipped.slice().sort((a,b)=>(a.t??Infinity)-(b.t??Infinity));
+  $('#skipSub').textContent=`${ds.name}：共 ${list.length} 筆，因沒有可用座標，未顯示在地圖上`;
+  $('#skipTable').innerHTML='<tr><th>時間</th><th>資料來源</th><th>地點／標籤</th><th>原因</th><th>原檔第幾列</th></tr>'
+    +list.map(s=>`<tr><td>${fmt(s.t)}</td><td>${esc(s.src)}</td><td>${esc(s.label||'—')}</td><td class="warn">${esc(s.reason)}</td><td>${s.row}</td></tr>`).join('');
+  $('#skipDlg').showModal();
+}
+document.addEventListener('click',e=>{
+  const a=e.target.closest('.skip-link'); if(!a) return;
+  e.preventDefault();
+  const ds=S.datasets.find(d=>d.id===+a.dataset.id); if(ds) openSkipList(ds);
+});
+function renderLayerList(){
+  const ul=$('#layerList');
+  if(!S.datasets.length){ ul.innerHTML='<li class="empty">尚未匯入任何資料</li>'; return; }
+  ul.innerHTML=S.datasets.map(ds=>`<li data-id="${ds.id}" class="${ds.visible?'':'off'}">
+    <input type="checkbox" class="vis" ${ds.visible?'checked':''} title="顯示 / 隱藏">
+    <input type="color" class="col" value="${ds.color}" title="變更顏色">
+    <div class="meta"><div class="nm" title="${esc(ds.name)}">${esc(ds.name)}</div>
+      <small>${srcSummary(ds)}<br>${ds.timedCount?fmt(ds.times[0])+'<br>~ '+fmt(ds.times[ds.timedCount-1]):'<span class="warn">無時間資訊</span>'}
+      ${ds.skipped.length?`<br><a class="warn skip-link" data-id="${ds.id}" href="#">⚠ ${ds.skipped.length} 筆無法定位，未顯示（查看）</a>`:''}</small></div>
+    <button class="icon zoom" title="縮放至此圖層">⌖</button>
+    <button class="icon del" title="移除此圖層">✕</button></li>`).join('');
+}
+$('#layerList').addEventListener('change',e=>{
+  const li=e.target.closest('li[data-id]'); if(!li) return;
+  const ds=S.datasets.find(d=>d.id===+li.dataset.id); if(!ds) return;
+  if(e.target.classList.contains('vis')){ ds.visible=e.target.checked; li.classList.toggle('off',!ds.visible); refreshGlobal(); updateCurLabels(); refresh(true); }
+});
+$('#layerList').addEventListener('input',e=>{
+  if(!e.target.classList.contains('col')) return;
+  const ds=S.datasets.find(d=>d.id===+e.target.closest('li').dataset.id); if(!ds) return;
+  ds.color=e.target.value; restyle(); updateLegend(); refresh(true);
+});
+$('#layerList').addEventListener('click',e=>{
+  const li=e.target.closest('li[data-id]'); if(!li) return;
+  const ds=S.datasets.find(d=>d.id===+li.dataset.id); if(!ds) return;
+  if(e.target.classList.contains('zoom')&&ds.points.length) map.fitBounds(L.latLngBounds(ds.points.map(p=>[p.lat,p.lon])).pad(0.08),{maxZoom:17});
+  if(e.target.classList.contains('del')) removeDataset(ds);
+});
+
+/* =========================================================
+ *  模式 / 時間軸播放
+ * ========================================================= */
+function setMode(mode){
+  if(mode==='timeline'&&S.tMin==null){ toast(S.datasets.length?'目前顯示的圖層沒有可用的時間資訊，無法使用時間軸播放':'請先匯入資料'); return; }
+  S.mode=mode;
+  document.querySelectorAll('#modeSeg button').forEach(b=>b.classList.toggle('on',b.dataset.mode===mode));
+  $('#tbar').hidden=mode!=='timeline';
+  if(mode!=='timeline') pause();
+  map.invalidateSize();
+  drawHist();
+  refresh(true);
+}
+document.querySelectorAll('#modeSeg button').forEach(b=>b.addEventListener('click',()=>setMode(b.dataset.mode)));
+
+function updateTimeUI(){
+  $('#tNow').textContent=fmt(S.T);
+  const n=upperBound(S.times,S.T);
+  $('#tRel').textContent=`已出現 ${n} / ${S.times.length} 筆 · 經過 ${fmtDur(S.T-S.tMin)}`;
+  const span=S.tMax-S.tMin;
+  if(document.activeElement!==$('#slider')||S.playing) $('#slider').value=span>0?Math.round((S.T-S.tMin)/span*100000):0;
+  paintHist();
+}
+function idxFromT(T){
+  const t=S.times, i=upperBound(t,T)-1;
+  if(i<0) return 0; if(i>=t.length-1) return t.length-1;
+  const g=t[i+1]-t[i]; return i+(g>0?(T-t[i])/g:0);
+}
+function speedVal(){ return S.speedSel==='auto'?Math.max(1,(S.tMax-S.tMin)/1000/60):+S.speedSel; }
+function setPlayIcon(){ $('#playIco').innerHTML=S.playing?'<path d="M6 4h4v16H6zM14 4h4v16h-4z"/>':'<path d="M7 4v16l13-8z"/>'; }
+function play(){
+  if(S.tMin==null) return;
+  if(S.T>=S.tMax) S.T=S.tMin;
+  S.playing=true; S.lastFrame=performance.now(); S.idxF=idxFromT(S.T);
+  setPlayIcon(); requestAnimationFrame(tick);
+}
+function pause(){ if(!S.playing) return; S.playing=false; setPlayIcon(); updateInfo(true); }
+function tick(now){
+  if(!S.playing) return;
+  const dt=Math.min(0.1,(now-S.lastFrame)/1000); S.lastFrame=now;
+  let T;
+  if(S.playMode==='time'){
+    const sp=speedVal()*1000; // 每實際 1 秒推進的資料毫秒數
+    T=S.T+dt*sp;
+    if(S.skipGaps){
+      const j=upperBound(S.times,S.T);
+      if(j<S.times.length){ const nt=S.times[j]; if(nt-S.T>sp*1.5) T=Math.max(T,nt-sp*0.5); }
+    }
+  } else {
+    S.idxF+=dt*S.pps; const t=S.times, i=Math.floor(S.idxF);
+    T=i>=t.length-1?S.tMax:t[i]+(S.idxF-i)*(t[i+1]-t[i]);
+  }
+  if(T>=S.tMax){
+    if(S.loop){ T=S.tMin; S.idxF=0; }
+    else { S.T=S.tMax; refresh(true); pause(); return; }
+  }
+  S.T=T; refresh(); requestAnimationFrame(tick);
+}
+function stepPoint(dir){
+  pause(); const t=S.times; if(!t.length) return;
+  if(dir>0){ const j=upperBound(t,S.T); S.T=j<t.length?t[j]:S.tMax; }
+  else { const j=lowerBound(t,S.T)-1; S.T=j>=0?t[j]:S.tMin; }
+  S.idxF=idxFromT(S.T); refresh(true);
+}
+function jump(toEnd){ pause(); S.T=toEnd?S.tMax:S.tMin; S.idxF=idxFromT(S.T); refresh(true); }
+function buildSpeedOptions(){
+  const s=$('#selSpeed');
+  if(S.playMode==='time'){
+    s.innerHTML=[['auto','自動（約 1 分鐘播完）'],['1','實際速度 1×'],['10','10 秒 / 每秒'],['60','1 分鐘 / 每秒'],['300','5 分鐘 / 每秒'],['600','10 分鐘 / 每秒'],['1800','30 分鐘 / 每秒'],['3600','1 小時 / 每秒'],['21600','6 小時 / 每秒'],['86400','1 天 / 每秒']]
+      .map(([v,l])=>`<option value="${v}">${l}</option>`).join('');
+    s.value=S.speedSel;
+  } else {
+    s.innerHTML=[1,2,5,10,20,50,100].map(v=>`<option value="${v}">每秒 ${v} 個點</option>`).join('');
+    s.value=String(S.pps);
+  }
+  $('#cSkip').disabled=S.playMode!=='time';
+}
+$('#bPlay').onclick=()=>S.playing?pause():play();
+$('#bPrev').onclick=()=>stepPoint(-1);
+$('#bNext').onclick=()=>stepPoint(1);
+$('#bFirst').onclick=()=>jump(false);
+$('#bLast').onclick=()=>jump(true);
+$('#selPlayMode').onchange=e=>{ S.playMode=e.target.value; S.idxF=idxFromT(S.T); buildSpeedOptions(); };
+$('#selSpeed').onchange=e=>{ if(S.playMode==='time') S.speedSel=e.target.value; else S.pps=+e.target.value; };
+function applyKeep(){
+  S.keepMode=$('#selKeep').value;
+  S.keepN=Math.max(1,Math.round(+$('#inpKeepN').value||20));
+  S.keepMs=Math.max(1,+$('#inpKeepT').value||1)*(+$('#selKeepUnit').value);
+  $('#keepCount').hidden=S.keepMode!=='count';
+  $('#keepTime').hidden=S.keepMode!=='time';
+  refresh(true);
+}
+['selKeep','selKeepUnit'].forEach(id=>$('#'+id).addEventListener('change',applyKeep));
+['inpKeepN','inpKeepT'].forEach(id=>$('#'+id).addEventListener('input',applyKeep));
+$('#cSkip').onchange=e=>S.skipGaps=e.target.checked;
+$('#cFollow').onchange=e=>S.follow=e.target.checked;
+$('#cLoop').onchange=e=>S.loop=e.target.checked;
+$('#slider').addEventListener('input',e=>{
+  if(S.tMin==null) return;
+  S.T=S.tMin+(+e.target.value)/100000*(S.tMax-S.tMin); S.idxF=idxFromT(S.T); refresh(true);
+});
+$('#cLine').onchange=e=>{ S.showLine=e.target.checked; refresh(true); };
+$('#cPts').onchange=e=>{ S.showPts=e.target.checked; updateLegend(); refresh(true); };
+$('#cGrad').onchange=e=>{ S.gradient=e.target.checked; restyle(); updateLegend(); refresh(true); };
+$('#btnFit').onclick=fitAll;
+document.addEventListener('keydown',e=>{
+  if(S.mode!=='timeline'||$('#mapDlg').open) return;
+  const tg=e.target;
+  if(/^(INPUT|SELECT|TEXTAREA)$/.test(tg.tagName)&&tg.type!=='range'&&tg.type!=='checkbox') return;
+  if(e.code==='Space'){ e.preventDefault(); S.playing?pause():play(); }
+  else if(e.key==='ArrowRight'){ e.preventDefault(); stepPoint(1); }
+  else if(e.key==='ArrowLeft'){ e.preventDefault(); stepPoint(-1); }
+  else if(e.key==='Home'){ e.preventDefault(); jump(false); }
+  else if(e.key==='End'){ e.preventDefault(); jump(true); }
+});
+window.addEventListener('resize',()=>drawHist());
+
+/* =========================================================
+ *  欄位對應對話框
+ * ========================================================= */
+const dlg={el:$('#mapDlg'),resolve:null,sheets:null,fileName:'',result:null};
+const SELS=['selPair','selLat','selLon','selTime','selDate','selLabel','selGroup'];
+function openMapping(fileName,sheets){
+  return new Promise(resolve=>{
+    dlg.resolve=resolve; dlg.sheets=sheets; dlg.fileName=fileName; dlg.result=null;
+    $('#dlgFile').textContent=fileName;
+    $('#selSheet').innerHTML=sheets.map((s,i)=>`<option value="${i}">${esc(s.name)}（${s.rows.length} 列）</option>`).join('');
+    $('#sheetWrap').style.display=sheets.length>1?'':'none';
+    let best=0,bs=-1;
+    sheets.forEach((s,i)=>{ const sc=detectHeaderRow(s.rows).score*1e6+s.rows.length; if(sc>bs){ bs=sc; best=i; } });
+    $('#selSheet').value=best;
+    $('#inpName').value=fileName.replace(/\.[^.]+$/,'');
+    loadSheet(best);
+    dlg.el.returnValue='';
+    dlg.el.showModal();
+  });
+}
+function curRows(){ return dlg.sheets[+$('#selSheet').value].rows; }
+function headerIdx(){ return Math.max(0,Math.min(curRows().length-1,(+$('#inpHeader').value||1)-1)); }
+function loadSheet(i){
+  $('#inpHeader').value=detectHeaderRow(dlg.sheets[i].rows).row+1;
+  buildColumns();
+}
+function buildColumns(){
+  const rows=curRows(), h=headerIdx(), names=colNames(rows,h);
+  const opts='<option value="-1">（無）</option>'+names.map((n,i)=>`<option value="${i}">${esc(n)}</option>`).join('');
+  SELS.forEach(id=>$('#'+id).innerHTML=opts);
+  const d=detectColumns(rows,h);
+  $('#selCoordMode').value=d.mode;
+  $('#selPair').value=d.pair; $('#selLat').value=d.lat; $('#selLon').value=d.lon;
+  $('#selTime').value=d.time; $('#selDate').value=d.date; $('#selLabel').value=d.label; $('#selGroup').value=d.group;
+  $('#selSrc').value=d.src; dlg.etc=d.etc;
+  updateDlg();
+}
+function getMapping(){
+  const v=id=>+$('#'+id).value;
+  return {mode:$('#selCoordMode').value,pair:v('selPair'),lat:v('selLat'),lon:v('selLon'),time:v('selTime'),date:v('selDate'),label:v('selLabel'),group:v('selGroup'),
+    src:$('#selSrc').value, etc:dlg.etc};
+}
+function computeDlg(){ const rows=curRows(), h=headerIdx(); return extractPoints(rows,h,getMapping(),colNames(rows,h)); }
+function groupPoints(pts,mp,fallback,skipped=[]){
+  if(mp.group<0) return [{name:fallback,pts,skipped}];
+  const m=new Map();
+  const get=k=>{ k=k||'（未分組）'; if(!m.has(k)) m.set(k,{name:k,pts:[],skipped:[]}); return m.get(k); };
+  pts.forEach(p=>get(p.group).pts.push(p));
+  skipped.forEach(s=>get(s.group).skipped.push(s));
+  return [...m.values()];
+}
+function updateDlg(){
+  const mp=getMapping();
+  document.querySelectorAll('.f-pair').forEach(e=>e.style.display=mp.mode==='pair'?'':'none');
+  document.querySelectorAll('.f-split').forEach(e=>e.style.display=mp.mode==='split'?'':'none');
+  const {pts,bad,noTime,filled}=computeDlg();
+  const groups=groupPoints(pts,mp,'');
+  $('#nameWrap').style.display=mp.group>=0?'none':'';
+  let mn=Infinity,mx=-Infinity,nt=0; pts.forEach(p=>{ if(p.t!=null){ nt++; if(p.t<mn) mn=p.t; if(p.t>mx) mx=p.t; } });
+  let html=`可用點位 <b>${pts.length}</b> 筆`;
+  if(filled) html+=`（其中 <b>${filled}</b> 筆原檔無座標，已依高公局門架資料補上）`;
+  if(bad) html+=`<br><span class="warn">${bad} 筆無法定位，不會顯示在地圖上；匯入後可在圖層清單查看明細</span>`;
+  if(mp.etc&&!GANTRY) html+=`<br><span class="warn">門架座標資料未載入，缺座標的 ETC 紀錄無法補齊</span>`;
+  if(mp.time<0&&mp.date<0) html+=`<br><span class="warn">未指定時間欄：可顯示點位，但無法使用時間軸播放</span>`;
+  else{
+    html+=`<br>含時間 <b>${nt}</b> 筆`;
+    if(noTime) html+=`，<span class="warn">${noTime} 筆時間無法解析</span>`;
+    if(nt) html+=`；時間範圍 ${fmt(mn)} ~ ${fmt(mx)}`;
+  }
+  if(mp.group>=0) html+=`<br>依分組欄拆成 <b>${groups.length}</b> 個圖層：${groups.slice(0,8).map(g=>esc(g.name)+`（${g.pts.length}）`).join('、')}${groups.length>8?'…':''}`;
+  if(pts[0]) html+=`<br><span class="muted">第一筆解析結果：緯度 ${pts[0].lat.toFixed(6)}、經度 ${pts[0].lon.toFixed(6)}${pts[0].t!=null?'、時間 '+fmt(pts[0].t):''}</span>`;
+  $('#dlgStat').innerHTML=html;
+  $('#btnImport').disabled=!pts.length;
+  // 預覽表
+  const rows=curRows(), h=headerIdx(), names=colNames(rows,h);
+  const tags={}; const tg=(i,l)=>{ if(i>=0) tags[i]=(tags[i]?tags[i]+'、':'')+l; };
+  if(mp.mode==='pair') tg(mp.pair,'經緯度'); else { tg(mp.lat,'緯度'); tg(mp.lon,'經度'); }
+  tg(mp.time,'時間'); tg(mp.date,'日期'); tg(mp.label,'標籤'); tg(mp.group,'分組');
+  let t='<tr>'+names.map((n,i)=>`<th class="${tags[i]?'hl':''}">${tags[i]?`<span class="tag">▼ ${tags[i]}</span>`:''}${esc(n)}</th>`).join('')+'</tr>';
+  rows.slice(h+1,h+9).forEach(r=>{ t+='<tr>'+names.map((_,i)=>{ const v=r&&r[i]!=null?String(r[i]):''; return `<td class="${tags[i]?'hl':''}" title="${esc(v)}">${esc(v.length>60?v.slice(0,60)+'…':v)}</td>`; }).join('')+'</tr>'; });
+  $('#prevTable').innerHTML=t;
+}
+$('#selSheet').onchange=e=>loadSheet(+e.target.value);
+$('#inpHeader').onchange=buildColumns;
+['selCoordMode','selSrc',...SELS].forEach(id=>$('#'+id).addEventListener('change',updateDlg));
+$('#btnCancel').onclick=()=>dlg.el.close('cancel');
+$('#btnImport').onclick=()=>{
+  const {pts,skipped}=computeDlg(); if(!pts.length) return;
+  dlg.result=groupPoints(pts,getMapping(),$('#inpName').value.trim()||dlg.fileName,skipped);
+  dlg.el.close('ok');
+};
+dlg.el.addEventListener('close',()=>{
+  const r=dlg.el.returnValue==='ok'?dlg.result:null;
+  const res=dlg.resolve; dlg.resolve=null; if(res) res(r);
+});
+
+/* =========================================================
+ *  匯入檔案
+ * ========================================================= */
+async function handleFiles(files){
+  for(const f of files){
+    try{ await importFile(f); }
+    catch(err){ console.error(err); toast(`「${f.name}」匯入失敗：${err.message||err}`); }
+  }
+}
+async function importFile(f){
+  const ext=((f.name.match(/\.([^.]+)$/)||[])[1]||'').toLowerCase();
+  const base=f.name.replace(/\.[^.]+$/,'');
+  const buf=await f.arrayBuffer();
+  if(['xlsx','xls','xlsm','xlsb','ods'].includes(ext)){
+    if(!window.XLSX) throw new Error('Excel 解析元件未載入（需要網路連線）');
+    const wb=XLSX.read(buf,{type:'array'});
+    const sheets=wb.SheetNames.map(n=>({name:n,rows:XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:''})})).filter(s=>s.rows.length);
+    return importTable(f.name,sheets);
+  }
+  if(ext==='kmz') throw new Error('KMZ 為壓縮檔，請先解壓縮取出其中的 .kml 再匯入');
+  const text=decodeText(buf), head=text.trimStart();
+  if(ext==='gpx'||/^<\?xml[\s\S]{0,300}<gpx[\s>]/i.test(head)||/^<gpx[\s>]/i.test(head)) return addParsed(base,parseGPX(text));
+  if(ext==='kml'||/<kml[\s>]/i.test(head.slice(0,500))) return addParsed(base,parseKML(text));
+  if(ext==='json'||ext==='geojson'||head.startsWith('{')||head.startsWith('[')){
+    const o=JSON.parse(text);
+    if(Array.isArray(o)) return importTable(f.name,[{name:'JSON',rows:objectsToRows(o)}]);
+    return addParsed(base,parseGeoJSON(o));
+  }
+  if(!window.Papa) throw new Error('CSV 解析元件未載入（需要網路連線）');
+  const res=Papa.parse(text,{skipEmptyLines:'greedy'});
+  return importTable(f.name,[{name:'資料',rows:res.data}]);
+}
+function addParsed(name,pts){
+  if(!pts.length) throw new Error('檔案中找不到任何座標點');
+  pts.forEach(p=>{ p.src=p.src||'GPS'; if(p.label) p.label=decodeEnt(p.label); });
+  addDataset(name,pts);
+  toast(`已匯入「${name}」：${pts.length} 筆點位`);
+}
+async function importTable(fileName,sheets){
+  if(!sheets.length||sheets.every(s=>s.rows.length<2)) throw new Error('檔案中沒有資料列');
+  sheets.forEach(s=>{ s.rows=s.rows.map(r=>Array.isArray(r)?r.map(v=>typeof v==='string'&&v.includes('&')?decodeEnt(v):v):r); });
+  const groups=await openMapping(fileName,sheets);
+  if(!groups) return;
+  const before=new Set(S.datasets.map(d=>d.key));
+  groups.forEach(g=>{ if(g.pts.length) addDataset(g.name,g.pts,g.skipped); });
+  const merged=groups.filter(g=>g.pts.length&&before.has(targetKey(g.name))).map(g=>g.name);
+  const nSkip=groups.reduce((a,g)=>a+g.skipped.length,0);
+  toast(`已匯入 ${groups.reduce((a,g)=>a+g.pts.length,0)} 筆點位`
+    +(merged.length?`；${merged.join('、')} 已與既有的同一標的合併`:'')
+    +(nSkip?`；${nSkip} 筆無法定位未顯示`:''),6000);
+}
+$('#btnPick').onclick=()=>$('#fileInput').click();
+$('#fileInput').onchange=e=>{ const fs=[...e.target.files]; e.target.value=''; handleFiles(fs); };
+let dragDepth=0;
+window.addEventListener('dragenter',e=>{ if(!e.dataTransfer?.types?.includes('Files')) return; e.preventDefault(); dragDepth++; document.body.classList.add('dragging'); });
+window.addEventListener('dragleave',()=>{ if(--dragDepth<=0){ dragDepth=0; document.body.classList.remove('dragging'); } });
+window.addEventListener('dragover',e=>e.preventDefault());
+window.addEventListener('drop',e=>{ e.preventDefault(); dragDepth=0; document.body.classList.remove('dragging'); if(e.dataTransfer.files.length) handleFiles([...e.dataTransfer.files]); });
+
+/* =========================================================
+ *  範例資料（模擬車辨紀錄，民國年時間、合併經緯度欄）
+ * ========================================================= */
+function sampleEtcRows(){ // 範例 ETC 紀錄：座標取自高公局門架資料，並刻意放入缺座標與查無門架的列
+  const rows=[['車牌號碼','eTag序號','偵測日期','門架名稱','緯度','經度','公里數','行進方向','國道系統']];
+  if(!GANTRY) return rows;
+  const at=(h,m,s)=>`2026-12-01 ${pad(h)}:${pad(m)}:${pad(s)}`;
+  const E=(id,time,mode)=>{
+    const g=GANTRY.byId.get(id.replace(/[^0-9A-Za-z]/g,''));
+    const c=!g||mode==='blank'?['','']:mode==='zero'?['  0.000000','  0.000000']:[' '+g.lat.toFixed(6),g.lon.toFixed(6)];
+    rows.push(['AAA-0001','SAMPLE0000000001',time,g?g.name:'範例-查無此門架',...c,String(parseFloat(id.slice(4,9))),id.endsWith('N')?'北向':'南向','國道一號']);
+  };
+  E('01F-029.3N',at(10,0,20)); E('01F-025.6N',at(10,2,40),'blank'); E('01F-023.3N',at(10,4,10)); E('01F-021.3N',at(10,5,50));
+  E('01F-015.3N',at(10,9,30),'zero'); E('01F-099.9N',at(10,12,0));
+  E('01F-015.3S',at(11,20,10)); E('01F-018.2S',at(11,22,30)); E('01F-024.8S',at(11,26,50)); E('01F-026.4S',at(11,28,0));
+  return rows;
+}
+function sampleCamRows(){ // 範例車辨紀錄：虛構車牌、虛構攝影機名稱
+  let seed=20261201; const rnd=()=>{ seed=(seed*1103515245+12345)&0x7fffffff; return seed/0x7fffffff; };
+  const cams=[
+    ['R01.中山路與民生路口',25.0605,121.4912],['R02.中山路與重陽路口',25.0640,121.4931],['R03.重陽路與正義北路口',25.0662,121.4966],
+    ['R04.正義北路與自強路口',25.0681,121.4962],['R05.自強路與溪尾街口',25.0782,121.4900],['R06.三和路四段與仁愛街口',25.0806,121.4851],
+    ['R07.仁美街與仁愛街口',25.0813,121.4855],['R08.重新路與正義北路口',25.0590,121.4930],['R09.重新路與中正路口',25.0578,121.4890],['R10.台北橋引道',25.0628,121.5038]
+  ];
+  const route1=[0,1,2,3,4,5,6], route2=[6,5,4,3,2,8,9], route3=[9,7,0,1,2,3];
+  const rows=[['編號','車號','時間','來源','備註','經緯度']];
+  const roc=ms=>{ const d=new Date(ms); return `${d.getFullYear()-1911}/${pad(d.getMonth()+1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
+  let no=1;
+  const drive=(plate,route,t0)=>{ let t=t0; route.forEach(ci=>{ const c=cams[ci]; rows.push([no++,plate,roc(t),'範例',c[0],`(${(c[1]+(rnd()-.5)*0.0002).toFixed(7)},${(c[2]+(rnd()-.5)*0.0002).toFixed(7)})`]); t+=(40+rnd()*150)*1000; }); };
+  const D=(d,h,m)=>new Date(2026,11,d,h,m,0).getTime();
+  drive('AAA-0001',route1,D(1,8,5)); drive('AAA-0001',route2,D(1,12,40)); drive('AAA-0001',route3,D(1,18,20)); drive('AAA-0001',route1,D(2,7,55));
+  drive('BBB-0002',route3,D(1,9,10)); drive('BBB-0002',route2.slice().reverse(),D(1,15,0)); drive('BBB-0002',route1,D(2,10,30));
+  return rows;
+}
+function loadSample(){
+  let n=0;
+  for(const rows of [sampleCamRows(),sampleEtcRows()]){
+    if(rows.length<2) continue;
+    const h=detectHeaderRow(rows).row, mp=detectColumns(rows,h);
+    const {pts,skipped}=extractPoints(rows,h,mp,colNames(rows,h));
+    groupPoints(pts,mp,'範例',skipped).forEach(g=>{ if(g.pts.length){ addDataset(g.name,g.pts,g.skipped); n+=g.pts.length; } });
+  }
+  toast(`已載入範例資料：兩台虛構車輛的車辨與 ETC 紀錄，共 ${n} 筆`);
+}
+$('#btnSample').onclick=loadSample;
+
+/* =========================================================
+ *  使用說明 / 快速上手
+ * ========================================================= */
+let helpPinUntil=0;
+function setHelpNav(id){ document.querySelectorAll('#helpNav a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+id)); }
+function openHelp(id){
+  const d=$('#helpDlg'); if(!d.open) d.showModal();
+  if(id){ const s=document.getElementById(id); if(s) s.scrollIntoView({block:'start'}); helpPinUntil=performance.now()+500; setHelpNav(id); }
+  else syncHelpNav();
+}
+function syncHelpNav(){
+  if(performance.now()<helpPinUntil) return; // 剛點選目錄時，以點選的章節為準
+  const body=$('#helpBody'), top=body.getBoundingClientRect().top;
+  let cur=null;
+  body.querySelectorAll('section').forEach(s=>{ if(s.getBoundingClientRect().top-top<80) cur=s.id; });
+  if(body.scrollTop+body.clientHeight>=body.scrollHeight-4) cur=body.querySelector('section:last-of-type').id; // 捲到底時標示最後一章
+  setHelpNav(cur||'h-start');
+}
+$('#btnHelp').onclick=()=>openHelp();
+$('#helpBody').addEventListener('scroll',syncHelpNav);
+$('#helpNav').addEventListener('click',e=>{ const a=e.target.closest('a'); if(!a) return; e.preventDefault(); openHelp(a.getAttribute('href').slice(1)); });
+const QS_KEY='gpsTrackViewer.hideQuickStart';
+const lsGet=k=>{ try{ return localStorage.getItem(k); }catch(e){ return null; } };
+const lsSet=(k,v)=>{ try{ localStorage.setItem(k,v); }catch(e){} };
+function closeQuickStart(){ if($('#qsHide').checked) lsSet(QS_KEY,'1'); $('#qsDlg').close(); }
+$('#qsStart').onclick=closeQuickStart;
+$('#qsSample').onclick=()=>{ closeQuickStart(); loadSample(); };
+$('#qsHelp').onclick=()=>{ closeQuickStart(); openHelp('h-start'); };
+
+/* 說明截圖用的展示模式：網址加上 ?demo=all|import|popup|timeline|skip|quickstart（只使用範例資料） */
+function runDemo(mode){
+  document.body.classList.add('demo');
+  if(mode==='quickstart'){ $('#qsDlg').showModal(); return; }
+  if(mode==='import'){ openMapping('範例車辨紀錄.xlsx',[{name:'報表',rows:sampleCamRows()}]); return; }
+  loadSample();
+  const aaa=S.datasets.find(d=>d.key==='AAA0001');
+  if(mode==='popup'&&aaa){ const i=aaa.points.findIndex(p=>p.coordSrc); map.setView([aaa.points[i].lat,aaa.points[i].lon+0.012],14); openPointPopup(aaa,i); }
+  if(mode==='timeline'){
+    setMode('timeline');
+    $('#selKeep').value='count'; $('#inpKeepN').value='10'; applyKeep();
+    S.T=new Date(2026,11,1,10,6,30).getTime(); refresh(true); fitAll();
+  }
+  if(mode==='skip'&&aaa) openSkipList(aaa);
+}
+
+/* ========================================================= */
+(function init(){
+  const off=-new Date().getTimezoneOffset();
+  $('#tzNote').innerHTML=`時間以本機時區（UTC${off>=0?'+':'-'}${pad(Math.floor(Math.abs(off)/60))}:${pad(Math.abs(off)%60)}）顯示；檔案中未註明時區的時間視為本機時間。民國年（如 115/12/01）會自動換算。<br>資料只在本機瀏覽器中處理，不會上傳；地圖底圖需要網路。`
+    +(GANTRY?`<br>ETC 門架座標：交通部高速公路局「國道計費門架座標及里程牌價表」（${esc(GANTRY.updated)} 版，政府資料開放授權條款第1版）`:'');
+  buildSpeedOptions(); renderLayerList();
+  if(GANTRY) $('#helpGantryVer').textContent=`（${GANTRY.updated} 版，共 ${GANTRY.count} 座門架）`;
+  const demo=new URLSearchParams(location.search).get('demo');
+  if(demo) runDemo(demo);
+  else if(lsGet(QS_KEY)!=='1') $('#qsDlg').showModal(); // 第一次開啟時顯示快速上手
+})();
+</script>
+</body>
+</html>
