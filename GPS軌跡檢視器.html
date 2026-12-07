@@ -9,6 +9,7 @@
 <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="data/etc-gantries.js"></script>
+<script src="data/tw-villages.js"></script>
 <style>
 :root{--line:#e3e6ea;--text:#1f2328;--muted:#6b7280;--accent:#2563eb;--accent-weak:#e8efff;--warn:#b45309;}
 *{box-sizing:border-box}
@@ -154,6 +155,19 @@ aside header{display:flex;align-items:flex-start;justify-content:space-between;g
 .help th{background:#f6f8fa;white-space:nowrap}
 kbd{display:inline-block;padding:0 6px;border:1px solid #cfd4dc;border-bottom-width:2px;border-radius:4px;background:#fff;font-family:inherit;font-size:12px}
 body.demo #toasts{display:none}
+.cell-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 8px}
+.cell-bar input[type=search]{flex:1;min-width:180px;padding:5px 8px;border:1px solid #cfd4dc;border-radius:6px}
+#cellTable{width:100%}
+#cellTable td{vertical-align:middle;max-width:none;overflow:visible}
+#cellTable td.addr{white-space:normal;min-width:240px;max-width:360px}
+#cellTable .fix{display:flex;gap:4px;align-items:center}
+#cellTable .fix input{width:170px;padding:3px 6px;border:1px solid #cfd4dc;border-radius:6px;font-size:12px}
+#cellTable .btn{padding:3px 8px;font-size:12px}
+.badge{display:inline-block;padding:1px 7px;border-radius:10px;font-size:12px;white-space:nowrap}
+.b-manual{background:#dcfce7;color:#166534}.b-village{background:#fef3c7;color:#92400e}.b-town{background:#ffedd5;color:#9a3412}.b-none{background:#fee2e2;color:#991b1b}
+#pickBar{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:800;background:#1f2937;color:#fff;padding:8px 10px 8px 16px;border-radius:8px;box-shadow:0 4px 12px rgba(0,0,0,.3);display:flex;gap:12px;align-items:center}
+#pickBar[hidden]{display:none}
+body.picking #map{cursor:crosshair}
 @media (max-width:760px){#helpDlg .help{grid-template-columns:1fr}.help nav{display:none}}
 @media (max-width:760px){body{grid-template-columns:1fr;grid-template-rows:45vh 55vh}aside{order:2}}
 </style>
@@ -207,6 +221,7 @@ body.demo #toasts{display:none}
 
 <main>
   <div id="map"></div>
+  <div id="pickBar" hidden></div>
   <div id="empty"><div><b>尚未匯入資料</b><br>將點位紀錄檔拖曳到畫面上，<br>或按左側「選擇檔案…」</div></div>
   <div id="tbar" hidden>
     <div class="trow">
@@ -265,8 +280,10 @@ body.demo #toasts{display:none}
           <select id="selCoordMode">
             <option value="pair">經緯度在同一欄，如 (25.03,121.56)</option>
             <option value="split">緯度、經度分開兩欄</option>
+            <option value="addr">只有地址（如基地台位置），換算成大概位置</option>
           </select>
         </label>
+        <label class="f-addr">地址欄（如基地台位置）<select id="selAddr"></select></label>
         <label class="f-pair">經緯度欄<select id="selPair"></select></label>
         <label class="f-split">緯度欄<select id="selLat"></select></label>
         <label class="f-split">經度欄<select id="selLon"></select></label>
@@ -303,16 +320,40 @@ body.demo #toasts{display:none}
   </div>
 </dialog>
 
+<dialog id="cellDlg">
+  <div class="dlg">
+    <div class="dlg-h"><h3>基地台定位</h3><small id="cellSub"></small></div>
+    <div class="dlg-b">
+      <div class="notice" style="margin:4px 0 10px">基地台位置依地址換算：<b style="color:inherit">對照表</b>有座標的用對照表；沒有的用地址中<b style="color:inherit">村里（或鄉鎮市區）的中心點</b>，只是約略位置。
+        可在右側貼上正確座標（緯度,經度，或 TWD97 二度分帶 X,Y），或按「地圖點選」直接在地圖上點出位置。地號可到<a href="https://maps.nlsc.gov.tw/" target="_blank" rel="noopener">國土測繪圖資服務雲</a>查詢位置。
+        校正結果會記在這台電腦的瀏覽器，也可「匯出對照表」存到單位內部的共用資料夾給同事匯入；<b>對照表與案件相關，請勿上傳到 GitHub 或任何公開網站。</b></div>
+      <div class="cell-bar">
+        <label class="chk"><input type="checkbox" id="cellOnlyCoarse" checked>只列出約略位置與無法定位的基地台</label>
+        <input type="search" id="cellSearch" placeholder="搜尋地址…" autofocus>
+      </div>
+      <div class="preview" style="max-height:48vh"><table id="cellTable"></table></div>
+    </div>
+    <div class="dlg-f" style="justify-content:space-between;flex-wrap:wrap">
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn" id="cellImport" title="匯入同事或自己先前匯出的基地台座標對照表（CSV 或 Excel）">匯入對照表…</button>
+        <button class="btn" id="cellExport" title="把這台電腦記住的所有基地台座標匯出成 CSV">匯出對照表</button>
+        <input type="file" id="cellFile" hidden accept=".csv,.txt,.xlsx,.xls">
+      </div>
+      <button class="btn primary" onclick="this.closest('dialog').close()">關閉</button>
+    </div>
+  </div>
+</dialog>
+
 <dialog id="qsDlg">
   <div class="dlg">
     <div class="dlg-h"><h3>歡迎使用 GPS 軌跡檢視器</h3><small>三個步驟就能開始</small></div>
     <div class="dlg-b">
       <ol class="steps">
-        <li><b>匯入檔案</b>把車辨、ETC 等點位紀錄檔拖曳到畫面上，或按左側「選擇檔案…」。</li>
+        <li><b>匯入檔案</b>把車辨、ETC、手機連線紀錄等檔案拖曳到畫面上，或按左側「選擇檔案…」。</li>
         <li><b>確認欄位</b>工具會自動辨識經緯度、時間等欄位，在跳出的視窗確認無誤後按「匯入」。</li>
         <li><b>檢視軌跡</b>用「全部顯示」看所有點位，或切到「時間軸播放」依時間逐步看移動過程。</li>
       </ol>
-      <div class="notice"><b>判讀提醒：</b>點位是攝影機或門架的位置，不是車輛的實際位置；點與點之間的連線是直線，不代表實際行駛路線。詳見說明中的「判讀注意事項」。</div>
+      <div class="notice"><b>判讀提醒：</b>點位是攝影機、門架或基地台的位置，不是車輛或手機的實際位置；空心點是依地址換算的約略位置；點與點之間的連線是直線，不代表實際行駛路線。詳見說明中的「判讀注意事項」。</div>
     </div>
     <div class="dlg-f" style="justify-content:space-between;align-items:center;flex-wrap:wrap">
       <label class="chk"><input type="checkbox" id="qsHide">下次不再顯示</label>
@@ -335,9 +376,10 @@ body.demo #toasts{display:none}
       <a href="#h-map">4. 看懂地圖</a>
       <a href="#h-timeline">5. 時間軸播放</a>
       <a href="#h-multi">6. 多個標的</a>
-      <a href="#h-notes">7. 判讀注意事項</a>
-      <a href="#h-faq">8. 常見問題</a>
-      <a href="#h-safety">9. 資料安全與來源</a>
+      <a href="#h-cell">7. 基地台定位</a>
+      <a href="#h-notes">8. 判讀注意事項</a>
+      <a href="#h-faq">9. 常見問題</a>
+      <a href="#h-safety">10. 資料安全與來源</a>
     </nav>
     <div class="body">
       <div class="bar"><button class="btn" onclick="this.closest('dialog').close()">關閉說明</button></div>
@@ -347,18 +389,19 @@ body.demo #toasts{display:none}
   <h3>1. 快速上手</h3>
   <div class="notice"><b>使用前請先了解：</b>
     <ul>
-      <li>地圖上的點位是<b>攝影機或 ETC 門架的位置</b>，不是車輛的實際位置。</li>
+      <li>地圖上的點位是<b>攝影機、ETC 門架或基地台的位置</b>，不是車輛或手機的實際位置。</li>
+      <li>只有地址的基地台紀錄，位置是用地址中<b>村里的中心點</b>換算的約略位置（空心點），可在「基地台定位」校正。</li>
       <li>點與點之間的連線是<b>直線</b>，不代表實際行駛路線；工具顯示的距離也都是直線距離。</li>
       <li>沒有座標、也無法補上座標的紀錄<b>不會出現在地圖上</b>，請記得查看「無法定位」清單。</li>
     </ul>
-    完整說明請見「7. 判讀注意事項」。
+    完整說明請見「8. 判讀注意事項」。
   </div>
   <ol class="steps" style="margin-top:14px">
     <li><b>匯入檔案</b>把檔案拖曳到畫面任一處，或按左側「選擇檔案…」。可以一次選多個檔案。</li>
     <li><b>確認欄位</b>跳出「欄位對應」視窗，確認經緯度、時間等欄位是否正確，按「匯入」。</li>
     <li><b>檢視軌跡</b>左側「顯示模式」可切換「全部顯示」與「時間軸播放」。</li>
   </ol>
-  <p>想先熟悉操作，可以按左側的「載入範例」，載入兩台虛構車輛的車辨與 ETC 紀錄來練習。</p>
+  <p>想先熟悉操作，可以按左側的「載入範例」，載入兩台虛構車輛的車辨與 ETC 紀錄，以及一支虛構手機的基地台紀錄來練習。</p>
   <figure><img src="docs/img/overview.jpg" alt="全部顯示畫面" loading="lazy"><figcaption>「全部顯示」模式：左側為圖層與摘要，右側地圖顯示所有點位與連線（範例資料）。</figcaption></figure>
 </section>
 
@@ -368,6 +411,7 @@ body.demo #toasts{display:none}
     <tr><th>資料類型</th><th>常見格式</th><th>需要的欄位</th></tr>
     <tr><td>車辨紀錄</td><td>Excel（.xlsx）</td><td>時間、經緯度（如 <code>(25.06,121.49)</code>）；車號、備註可選</td></tr>
     <tr><td>國道 ETC 紀錄</td><td>CSV</td><td>偵測日期、緯度、經度；缺座標時需有國道系統、公里數、行進方向（或門架編號）</td></tr>
+    <tr><td>手機連線紀錄（基地台）</td><td>Excel、CSV</td><td>時間（有開始、結束時間時預設用<b>結束時間</b>）、基地台位置（地址）；門號可選。沒有經緯度也可以，詳見「7. 基地台定位」</td></tr>
     <tr><td>GPS 軌跡</td><td>GPX、KML、GeoJSON</td><td>檔案本身已含座標與時間，不需設定欄位</td></tr>
     <tr><td>其他表格</td><td>Excel、CSV、TXT</td><td>只要有經緯度欄即可顯示；有時間欄才能使用時間軸播放</td></tr>
   </table>
@@ -388,7 +432,7 @@ body.demo #toasts{display:none}
   <table>
     <tr><th>設定</th><th>說明</th></tr>
     <tr><td>標題列</td><td>欄位名稱在第幾列。報表上方有標題文字時需調整。</td></tr>
-    <tr><td>座標格式</td><td>經緯度在同一欄，或緯度、經度分兩欄。</td></tr>
+    <tr><td>座標格式</td><td>經緯度在同一欄、緯度與經度分兩欄，或「只有地址」（如基地台位置，依地址換算約略位置）。</td></tr>
     <tr><td>時間欄／日期欄</td><td>日期與時間分在兩欄時，兩個都要指定。</td></tr>
     <tr><td>標籤欄</td><td>地點說明（如攝影機位置、門架名稱），會顯示在點位資訊中。</td></tr>
     <tr><td>分組欄</td><td>如車號。同一檔案有多台車時，會依此拆成多個圖層。</td></tr>
@@ -403,6 +447,7 @@ body.demo #toasts{display:none}
     <tr><th>圖示</th><th>意義</th></tr>
     <tr><td>點位顏色</td><td>每個標的一種顏色；同一標的顏色<b>越淺越早、越深越晚</b>（可在「點位依時間深淺著色」關閉）。</td></tr>
     <tr><td>點位形狀</td><td>代表資料來源：● 車辨、■ ETC、▲ 手機定位、◆ GPS、▼ 其他。地圖右下角有圖例。</td></tr>
+    <tr><td>實心／空心</td><td>實心點的位置較精確；<b>空心點是約略位置</b>（基地台地址換算成村里或鄉鎮市區的中心點）。</td></tr>
     <tr><td>起／終</td><td>綠色「起」為第一筆紀錄，紅色「終」為最後一筆（全部顯示模式）。</td></tr>
     <tr><td>連線</td><td>依時間先後把點位以直線連起來，可在「連線」關閉。</td></tr>
   </table>
@@ -451,8 +496,36 @@ body.demo #toasts{display:none}
   </ul>
 </section>
 
+<section id="h-cell">
+  <h3>7. 基地台定位</h3>
+  <p>手機連線紀錄通常只有基地台的地址或地號，沒有經緯度。匯入時工具會自動辨識地址欄，「座標格式」顯示為「只有地址」，並依下列順序換算位置（全部在這台電腦上換算，<b>地址不會送到任何外部服務</b>）：</p>
+  <table>
+    <tr><th>順序</th><th>依據</th><th>精度</th><th>地圖上</th></tr>
+    <tr><td>1</td><td><b>基地台座標對照表</b>：您或同事校正過的座標</td><td>依校正來源</td><td>實心點</td></tr>
+    <tr><td>2</td><td>地址中的<b>村里</b>中心點（如「三重區民生里」）</td><td>市區約數百公尺，郊區可達數公里</td><td>空心點</td></tr>
+    <tr><td>3</td><td>地址中沒有村里時，用<b>鄉鎮市區</b>中心點</td><td>較粗略</td><td>空心點</td></tr>
+    <tr><td>—</td><td>連縣市、鄉鎮市區都找不到（如只有機房名稱）</td><td>無法定位</td><td>不顯示，列在「無法定位」清單</td></tr>
+  </table>
+  <figure><img src="docs/img/cellmap.jpg" alt="基地台點位資訊" loading="lazy"><figcaption>基地台點位：空心三角形為約略位置，點位資訊中的「位置依據」說明是用哪個村里的中心點（範例資料）。</figcaption></figure>
+  <h4>校正位置</h4>
+  <p>點選圖層清單中的「基地台 … 個（校正）」，或點位資訊中的「校正此基地台位置」，會開啟「基地台定位」視窗，列出每個基地台目前的位置依據。校正方式有兩種：</p>
+  <ul>
+    <li><b>貼上座標</b>：輸入「緯度,經度」（如 <code>25.0634,121.4987</code>），也接受度分秒，或 TWD97 二度分帶座標（如 <code>302000,2770900</code>），按「套用」。</li>
+    <li><b>地圖點選</b>：視窗暫時關閉，在地圖上點出正確位置即可；按 <kbd>Esc</kbd> 取消。</li>
+  </ul>
+  <p>地址為<b>地號</b>的基地台，可到<a href="https://maps.nlsc.gov.tw/" target="_blank" rel="noopener">國土測繪圖資服務雲</a>以地段、地號查詢位置後，再貼上座標或在地圖上點選。</p>
+  <figure><img src="docs/img/cell.jpg" alt="基地台定位視窗" loading="lazy"><figcaption>基地台定位視窗：可貼上座標或在地圖上點選，校正結果會記住（範例資料）。</figcaption></figure>
+  <h4>基地台座標對照表</h4>
+  <ul>
+    <li>校正過的座標會<b>記在這台電腦的瀏覽器</b>，下次匯入其他案件時，同一個基地台會自動使用校正後的位置。</li>
+    <li>按「匯出對照表」可存成 CSV，放到<b>單位內部的共用資料夾</b>；同事按「匯入對照表…」（或直接把 CSV 拖曳到畫面上）即可共用。</li>
+    <li>匯入時若同一個基地台兩邊座標不同，以更新日期較新的為準。</li>
+    <li>清除瀏覽器資料會一併清掉記住的對照表，建議定期匯出備份。</li>
+  </ul>
+</section>
+
 <section id="h-notes">
-  <h3>7. 判讀注意事項</h3>
+  <h3>8. 判讀注意事項</h3>
   <div class="notice">本工具的畫面僅供輔助檢視移動軌跡。引用於報告或文件時，請以原始紀錄為準，並注意以下限制。</div>
   <ol>
     <li><b>點位是偵測設備的位置</b>：車辨點位是攝影機位置，ETC 點位是門架位置，都不是車輛當下的精確位置。</li>
@@ -461,15 +534,18 @@ body.demo #toasts{display:none}
     <li><b>補上的座標</b>：ETC 原檔沒有座標的紀錄，座標是依高公局門架資料補上的，點位資訊中會明確標示。</li>
     <li><b>無法定位的紀錄不在地圖上</b>：沒有座標也無法補上的紀錄不會顯示，圖層清單會出現「⚠ N 筆無法定位」，請點開查看，避免遺漏。</li>
     <li><b>時間與時區</b>：時間以電腦的時區顯示；檔案中沒有註明時區的時間，視為電腦所在時區的時間。</li>
+    <li><b>基地台位置不是手機位置</b>：手機是在基地台的涵蓋範圍內（市區約數百公尺，郊區可達數公里），不是就在基地台上。空心點更只是村里或鄉鎮市區的中心點，同一村里的不同基地台會落在同一個點。</li>
     <li><b>移動中的位置是推算的</b>：時間軸播放時，兩筆紀錄間隔在 30 分鐘內，閃動圓點會在兩點間平滑移動，這只是畫面效果，不代表車輛當時真的在該位置。</li>
   </ol>
 </section>
 
 <section id="h-faq">
-  <h3>8. 常見問題</h3>
+  <h3>9. 常見問題</h3>
   <h4>匯入後有紀錄沒顯示在地圖上？</h4>
   <p>沒有座標、座標為 0，或座標無法解析的紀錄不會顯示。圖層清單會出現「⚠ N 筆無法定位」，點開可看每一筆的時間、地點、原因和原檔列號。</p>
   <figure><img src="docs/img/skip.jpg" alt="無法定位的紀錄清單" loading="lazy"><figcaption>無法定位的紀錄清單（範例資料）。</figcaption></figure>
+  <h4>基地台紀錄都是空心點，或落在同一個點上？</h4>
+  <p>只有地址的基地台紀錄，預設用村里中心點換算，同一村里的基地台會重疊在同一點。點選點位後可看到這個位置有哪些基地台；需要更精確時，請在「基地台定位」校正座標，或匯入同事分享的基地台座標對照表。</p>
   <h4>欄位對應視窗顯示「時間無法解析」？</h4>
   <p>請確認時間欄選對了。若日期和時間分在兩欄，要同時指定「時間欄」與「日期欄」。</p>
   <h4>中文變成亂碼？</h4>
@@ -485,10 +561,12 @@ body.demo #toasts{display:none}
 </section>
 
 <section id="h-safety">
-  <h3>9. 資料安全與來源</h3>
+  <h3>10. 資料安全與來源</h3>
   <ul>
     <li><b>資料不會上傳</b>：匯入的檔案只在您自己的瀏覽器中讀取與處理，不會傳送到任何伺服器。關閉或重新整理網頁後，資料就會清除。</li>
     <li><b>需要網路的部分</b>：地圖底圖與網頁所需的程式元件需要網路下載，但不會帶有您的資料。</li>
+    <li><b>基地台座標對照表</b>：只存在這台電腦的瀏覽器中；匯出的 CSV 與案件相關，請存放在單位內部，<b>不要上傳到 GitHub 或任何公開網站</b>。</li>
+    <li><b>村里中心點</b>：內政部國土測繪中心「村里界圖」<span id="helpVillVer"></span>，依政府資料開放授權條款第1版使用。</li>
     <li><b>ETC 門架座標</b>：交通部高速公路局「國道計費門架座標及里程牌價表」<span id="helpGantryVer"></span>，依政府資料開放授權條款第1版使用。</li>
     <li><b>底圖</b>：OpenStreetMap、內政部國土測繪中心、Esri。</li>
   </ul>
@@ -517,6 +595,8 @@ function haversine(a,b){ const R=6371008.8, r=Math.PI/180; const dLat=(b.lat-a.l
 function lowerBound(a,x){ let lo=0,hi=a.length; while(lo<hi){ const m=(lo+hi)>>1; if(a[m]<x) lo=m+1; else hi=m; } return lo; }
 function upperBound(a,x){ let lo=0,hi=a.length; while(lo<hi){ const m=(lo+hi)>>1; if(a[m]<=x) lo=m+1; else hi=m; } return lo; }
 function toHalfWidth(s){ return s.replace(/[\uFF01-\uFF5E]/g, c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).replace(/\u3000/g,' '); }
+const lsGet=k=>{ try{ return localStorage.getItem(k); }catch(e){ return null; } };
+const lsSet=(k,v)=>{ try{ localStorage.setItem(k,v); }catch(e){} };
 function toast(msg, ms=4500){ const t=document.createElement('div'); t.className='toast'; t.textContent=msg; $('#toasts').appendChild(t); setTimeout(()=>t.remove(), ms); }
 function hexRgb(h){ const n=parseInt(h.slice(1),16); return [n>>16&255,n>>8&255,n&255]; }
 function shade(hex,f){ // 同一標的顏色的深淺：f=0 最早（淺），f=1 最晚（深）
@@ -623,11 +703,11 @@ const SHAPE_PTS={ // 以半徑 1 為單位的多邊形頂點
   diamond:[[0,-1.2],[1.2,0],[0,1.2],[-1.2,0]],
   down:[[-1.08,-.75],[1.08,-.75],[0,1.2]]
 };
-function shapeSvg(src,color,size=12){
-  const sh=SHAPE[src]||'circle', c=size/2, r=size/2-1.2;
+function shapeSvg(src,color,size=12,hollow=false){ // hollow：空心（約略位置）
+  const sh=SHAPE[src]||'circle', c=size/2, r=size/2-(hollow?1.8:1.2);
   const body=sh==='circle'?`<circle cx="${c}" cy="${c}" r="${r}"/>`
     :`<polygon points="${SHAPE_PTS[sh].map(([x,y])=>`${(c+x*r*.95).toFixed(1)},${(c+y*r*.95).toFixed(1)}`).join(' ')}"/>`;
-  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="vertical-align:-1px;flex:none" fill="${color}" stroke="${color}" stroke-width="1">${body}</svg>`;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="vertical-align:-1px;flex:none" fill="${hollow?'#fff':color}" stroke="${color}" stroke-width="${hollow?1.8:1}">${body}</svg>`;
 }
 // Leaflet 的 canvas 只畫圓形，這裡擴充成可畫方形、三角形、菱形
 const ShapeMarker=L.CircleMarker.extend({
@@ -684,16 +764,99 @@ function lookupGantry(row,etc){
 }
 
 /* =========================================================
+ *  基地台地址 → 位置
+ *  1. 基地台座標對照表（使用者校正、或匯入同事的對照表；存在本機瀏覽器）
+ *  2. 地址中的村里中心點（內政部村里界圖，data/tw-villages.js）
+ *  3. 地址中的鄉鎮市區中心點
+ *  全部在本機換算，地址不會送到任何外部服務
+ * ========================================================= */
+const nk=s=>s.replace(/台/g,'臺');
+const VILL=(()=>{
+  const v=window.TW_VILLAGES; if(!v||!Array.isArray(v.villages)) return null;
+  const counties=new Map();
+  const county=c=>{ c=nk(c); if(!counties.has(c)) counties.set(c,new Map()); return counties.get(c); };
+  for(const [c,t,lat,lon] of v.towns) county(c).set(nk(t),{name:t,lat,lon,vill:new Map()});
+  for(const [c,t,name,lat,lon] of v.villages){ const tw=county(c).get(nk(t)); if(tw) tw.vill.set(nk(name),{name,lat,lon}); }
+  return {counties,updated:v.updated,count:v.villages.length};
+})();
+const OLD_COUNTY={'臺北縣':'新北市','桃園縣':'桃園市','臺中縣':'臺中市','臺南縣':'臺南市','高雄縣':'高雄市'};
+// 地址正規化：全形轉半形、去空白、台→臺、去掉結尾的「(4G)」等網路類型標示
+function addrKey(a){
+  let s=nk(toHalfWidth(decodeEnt(String(a??''))).replace(/\s+/g,''));
+  for(let i=0;i<3;i++) s=s.replace(/[(（](?:[2-5]G|LTE|NR|WCDMA|GSM|UMTS)[)）]$/i,'');
+  return s;
+}
+// 找出 rest 開頭最長的名稱；swap 允許最後一字互換（村↔里、鄉鎮市↔區，對應改制前的舊名稱）
+function prefixMatch(rest,names,swap){
+  let best=null,bl=0;
+  for(const [k,v] of names){
+    const n=k.length; if(n<=bl) continue;
+    if(rest.startsWith(k)||(swap&&n>1&&rest.startsWith(k.slice(0,-1))&&swap.test(rest[n-1]||'')&&swap.test(k[n-1]))){ best=[k,v]; bl=n; }
+  }
+  return best;
+}
+function parseAdminArea(key){ // key 須先經 addrKey 正規化
+  if(!VILL) return null;
+  const c0=key.slice(0,3), county=OLD_COUNTY[c0]||c0, towns=VILL.counties.get(county);
+  if(!towns) return null;
+  const t=prefixMatch(key.slice(3),towns,/[鄉鎮市區]/);
+  if(!t) return null;
+  const v=prefixMatch(key.slice(3+t[0].length),t[1].vill,/[村里]/);
+  return {county,town:t[1],vill:v?v[1]:null};
+}
+const CELL_KEY='gpsTrackViewer.cellSites';
+const CELLS=new Map(); // addrKey → {addr,lat,lon,note,updated}
+try{ for(const [k,v] of Object.entries(JSON.parse(lsGet(CELL_KEY)||'{}'))) if(validLL(v.lat,v.lon)) CELLS.set(k,v); }catch(e){}
+function saveCells(){ lsSet(CELL_KEY,JSON.stringify(Object.fromEntries(CELLS))); }
+const PREC={manual:'對照表座標',village:'村里中心（約略位置）',town:'鄉鎮市區中心（約略位置）',none:'無法定位'};
+function locateAddr(addr){
+  const k=addrKey(addr); if(!k) return null;
+  const c=CELLS.get(k);
+  if(c) return {lat:c.lat,lon:c.lon,prec:'manual',basis:'基地台座標對照表'+(c.note?`（${c.note}）`:'')};
+  const a=parseAdminArea(k);
+  if(a?.vill) return {lat:a.vill.lat,lon:a.vill.lon,prec:'village',basis:`${a.county}${a.town.name}${a.vill.name}的中心點`};
+  if(a?.town) return {lat:a.town.lat,lon:a.town.lon,prec:'town',basis:`${a.county}${a.town.name}的中心點`};
+  return null;
+}
+const isCoarse=p=>!!p.loc&&p.loc.prec!=='manual';
+const ADDR_FAIL='地址無法換算位置（可在「基地台定位」手動補上）';
+// TWD97 二度分帶（TM2，中央經線 121°）→ WGS84 經緯度
+function twd97ToWgs84(x,y){
+  const a=6378137, b=6356752.314245, k0=0.9999, lon0=121*Math.PI/180, dx=250000;
+  const e=Math.sqrt(1-b*b/(a*a)); x-=dx;
+  const M=y/k0, mu=M/(a*(1-e**2/4-3*e**4/64-5*e**6/256));
+  const e1=(1-Math.sqrt(1-e*e))/(1+Math.sqrt(1-e*e));
+  const fp=mu+(3*e1/2-27*e1**3/32)*Math.sin(2*mu)+(21*e1*e1/16-55*e1**4/32)*Math.sin(4*mu)+(151*e1**3/96)*Math.sin(6*mu)+(1097*e1**4/512)*Math.sin(8*mu);
+  const e2=e*e/(1-e*e), C1=e2*Math.cos(fp)**2, T1=Math.tan(fp)**2;
+  const R1=a*(1-e*e)/(1-e*e*Math.sin(fp)**2)**1.5, N1=a/Math.sqrt(1-e*e*Math.sin(fp)**2), D=x/(N1*k0);
+  const lat=fp-(N1*Math.tan(fp)/R1)*(D*D/2-(5+3*T1+10*C1-4*C1*C1-9*e2)*D**4/24+(61+90*T1+298*C1+45*T1*T1-252*e2-3*C1*C1)*D**6/720);
+  const lon=lon0+(D-(1+2*T1+C1)*D**3/6+(5-2*C1+28*T1-3*C1*C1+8*e2+24*T1*T1)*D**5/120)/Math.cos(fp);
+  return [lat*180/Math.PI,lon*180/Math.PI];
+}
+function parseUserCoord(s){ // 使用者貼上的座標：緯度,經度（十進位或度分秒）或 TWD97 X,Y
+  const nums=toHalfWidth(String(s)).match(/-?\d+(?:\.\d+)?/g)||[];
+  if(nums.length===2){
+    const a=+nums[0], b=+nums[1];
+    if(a>100000&&a<400000&&b>2400000&&b<2850000) return twd97ToWgs84(a,b);
+    if(b>100000&&b<400000&&a>2400000&&a<2850000) return twd97ToWgs84(b,a);
+  }
+  const [lat,lon]=parsePair(s);
+  return validLL(lat,lon)?[lat,lon]:null;
+}
+
+/* =========================================================
  *  欄位自動辨識
  * ========================================================= */
 const KW={
   pair:[/經緯度/,/经纬度/,/座標/,/坐標/,/坐标/,/位置/,/coordinate/,/location/,/^gps$/,/latlon/,/latlng/,/position/],
   lat:[/^lat$/,/latitude/,/^緯度/,/^纬度/,/^gpslat/,/^y$/],
   lon:[/^lon$/,/^lng$/,/^long$/,/longitude/,/^經度/,/^经度/,/^gpslon/,/^gpslng/,/^x$/],
-  time:[/時間/,/时间/,/time/,/時戳/,/^utc$/],
+  time:[/時間/,/时间/,/time/,/時戳/,/^utc$/,/startdt/,/enddt/,/datetime/],
+  tend:[/enddt/,/endtime/,/結束時間/,/結束日期/,/截止時間/],
   date:[/日期/,/^date$/],
+  addr:[/address/,/地址/,/台址/,/站址/,/基地台位置/],
   label:[/備註/,/备注/,/地點/,/地址/,/說明/,/描述/,/address/,/desc/,/note/,/label/,/^name$/,/名稱/],
-  group:[/車號/,/车号/,/車牌/,/plate/,/門號/,/手機/,/imei/,/裝置/,/device/,/對象/,/目標/],
+  group:[/車號/,/车号/,/車牌/,/plate/,/門號/,/手機/,/msisdn/,/object$/,/imei/,/裝置/,/device/,/對象/,/目標/],
   gid:[/門架編號/,/門架代碼/,/門架代號/,/門架id/,/gantry/],
   gname:[/門架名稱/,/門架/,/路段/],
   hw:[/國道/,/highway/],
@@ -715,7 +878,7 @@ function detectHeaderRow(rows){
   let best=0, bestScore=0;
   for(let r=0;r<Math.min(rows.length,30);r++){
     const row=rows[r]||[]; let sc=0;
-    row.forEach(c=>{ if(typeof c==='string' && c.trim() && ['pair','lat','lon','time','date'].some(k=>hit(k,c))) sc++; });
+    row.forEach(c=>{ if(typeof c==='string' && c.trim() && ['pair','lat','lon','time','date','addr'].some(k=>hit(k,c))) sc++; });
     if(sc>bestScore){ bestScore=sc; best=r; }
   }
   return {row:best, score:bestScore};
@@ -725,8 +888,9 @@ function detectColumns(rows,h){
   const sample=rows.slice(h+1,h+301);
   const col=i=>sample.map(r=>r?r[i]:'').filter(v=>v!==''&&v!=null);
   const ratio=(vals,fn)=>vals.length?vals.filter(fn).length/vals.length:0;
-  const pairOk=v=>{ const [a,b]=parsePair(v); return validLL(a,b); };
-  const r={mode:'split',lat:-1,lon:-1,pair:-1,time:-1,date:-1,label:-1,group:-1};
+  const addrOk=v=>typeof v==='string'&&/^\s*\S{2}[縣市]\S{1,4}?[鄉鎮市區]/.test(nk(toHalfWidth(v)));
+  const pairOk=v=>{ if(addrOk(v)) return false; const [a,b]=parsePair(v); return validLL(a,b); }; // 地址中的門牌數字不可當成座標
+  const r={mode:'split',lat:-1,lon:-1,pair:-1,time:-1,date:-1,label:-1,group:-1,addr:-1};
   // 1. 合併座標欄
   for(let i=0;i<n;i++) if(hit('pair',names[i]) && ratio(col(i),pairOk)>0.6){ r.pair=i; break; }
   // 2. 分開的緯度、經度欄
@@ -747,10 +911,14 @@ function detectColumns(rows,h){
     if(la&&lo){ r.lat=la.i; r.lon=lo.i; }
   }
   r.mode=(r.lat>=0&&r.lon>=0)?'split':'pair';
-  // 4. 時間
+  // 3b. 地址欄（例如基地台位置）：沒有座標欄時，改用地址換算位置
+  for(let i=0;i<n;i++) if(hit('addr',names[i]) && ratio(col(i),addrOk)>0.5){ r.addr=i; break; }
+  if(r.mode==='pair'&&r.pair<0&&r.addr>=0) r.mode='addr';
+  // 4. 時間（基地台資料優先用「結束時間」：位置欄記錄的是連線結束時所在的基地台）
   const timeOk=v=>parseTime(v)!=null;
   const clockOnly=v=>(typeof v==='number'&&v>=0&&v<1)||/^\d{1,2}:\d{2}/.test(String(v).trim());
-  for(let i=0;i<n;i++) if(hit('time',names[i]) && ratio(col(i),timeOk)>0.6){ r.time=i; break; }
+  if(r.mode==='addr') for(let i=0;i<n;i++) if(hit('tend',names[i]) && ratio(col(i),timeOk)>0.6){ r.time=i; break; }
+  if(r.time<0) for(let i=0;i<n;i++) if(hit('time',names[i]) && ratio(col(i),timeOk)>0.6){ r.time=i; break; }
   if(r.time<0){
     for(let i=0;i<n;i++) if(hit('time',names[i]) && ratio(col(i),clockOnly)>0.6){
       r.time=i;
@@ -772,7 +940,7 @@ function detectColumns(rows,h){
   const etc={id:findCol('gid')}; etc.name=findCol('gname',[etc.id]); etc.hw=findCol('hw'); etc.km=findCol('km'); etc.dir=findCol('dir');
   r.etc=(etc.id>=0||(etc.hw>=0&&etc.km>=0&&etc.dir>=0)||(etc.name>=0&&etc.dir>=0))?etc:null;
   // 7. 資料來源類型（預設值，使用者可在對話框改）
-  r.src=r.etc?'ETC':(r.group>=0&&/車號|车号|車牌|plate/.test(norm(names[r.group]))?'車辨':'GPS');
+  r.src=r.mode==='addr'?'手機定位':r.etc?'ETC':(r.group>=0&&/車號|车号|車牌|plate/.test(norm(names[r.group]))?'車辨':'GPS');
   return r;
 }
 function extractPoints(rows,h,mp,names){
@@ -785,6 +953,14 @@ function extractPoints(rows,h,mp,names){
     const label=mp.label>=0?String(row[mp.label]??'').trim():'';
     const group=mp.group>=0?String(row[mp.group]??'').trim():'';
     const props={}; names.forEach((nm,i)=>{ const v=row[i]; if(v!==''&&v!=null) props[nm]=v; });
+    if(mp.mode==='addr'){ // 依地址換算位置
+      const addr=mp.addr>=0?String(row[mp.addr]??'').trim():'';
+      const loc=addr?locateAddr(addr):null;
+      if(!loc){ bad++; skipped.push({t,label:label||addr,group,src,reason:addr?ADDR_FAIL:'無地址',row:r+1,props,addr:addr||null}); continue; }
+      if(useTime && t==null) noTime++;
+      pts.push({lat:loc.lat,lon:loc.lon,t,label:label||addr,group,src,coordSrc:'',loc,addr,row:r+1,props});
+      continue;
+    }
     let lat=NaN, lon=NaN, rawC='';
     if(mp.mode==='pair'){ if(mp.pair>=0){ rawC=String(row[mp.pair]??''); [lat,lon]=parsePair(row[mp.pair]); } }
     else if(mp.lat>=0&&mp.lon>=0){ rawC=String(row[mp.lat]??'')+String(row[mp.lon]??''); lat=parseCoord(row[mp.lat]); lon=parseCoord(row[mp.lon]); }
@@ -929,7 +1105,31 @@ function addDataset(name,raw,skipped=[]){
   afterDatasetsChanged(true);
   return ds;
 }
-const pointSig=p=>`${p.t}|${p.lat.toFixed(6)}|${p.lon.toFixed(6)}|${p.src}`;
+// 依地址定位的點位以地址識別（校正位置後座標會變），其他以座標識別
+const pointSig=p=>`${p.t}|${p.addr!=null?addrKey(p.addr):p.lat.toFixed(6)+'|'+p.lon.toFixed(6)}|${p.src}`;
+// 基地台對照表有變動時，重新換算所有依地址定位的點位（含先前無法定位的紀錄）
+function relocateAll(){
+  map.closePopup();
+  S.datasets.forEach(ds=>{
+    if(!ds.raw.some(p=>p.addr!=null)&&!ds.skipped.some(s=>s.addr)) return;
+    const raw=[], skipped=[];
+    for(const p of ds.raw){
+      if(p.addr==null){ raw.push(p); continue; }
+      const loc=locateAddr(p.addr);
+      if(loc) raw.push(Object.assign(p,{lat:loc.lat,lon:loc.lon,loc}));
+      else skipped.push({t:p.t,label:p.label,group:p.group,src:p.src,reason:ADDR_FAIL,row:p.row,props:p.props,addr:p.addr});
+    }
+    for(const s of ds.skipped){
+      const loc=s.addr?locateAddr(s.addr):null;
+      if(loc) raw.push({lat:loc.lat,lon:loc.lon,t:s.t,label:s.label,group:s.group,src:s.src,coordSrc:'',loc,addr:s.addr,row:s.row,props:s.props});
+      else skipped.push(s);
+    }
+    map.removeLayer(ds.group);
+    ds.raw=raw; ds.skipped=skipped;
+    buildDataset(ds);
+  });
+  afterDatasetsChanged(false);
+}
 const skipSig=s=>`${s.t}|${s.label}|${s.src}|${s.row}`;
 function buildDataset(ds){
   const raw=ds.raw;
@@ -954,15 +1154,19 @@ function buildDataset(ds){
   ds.ptLayer=L.layerGroup().addTo(ds.group);
   ds.markers=points.map((p,i)=>{
     const m=new ShapeMarker([p.lat,p.lon],{renderer,shape:SHAPE[p.src]||'circle',radius:5,weight:1.2,color,fillColor:color,fillOpacity:.95});
-    m.on('click',()=>openPointPopup(ds,i));
+    m.on('click',()=>{ if(!pick.key) openPointPopup(ds,i); });
     return m;
   });
+  // 基地台（依地址定位）的統計：不同地址數、其中約略位置幾個
+  const addrs=new Map(); points.forEach(p=>{ if(p.addr!=null) addrs.set(addrKey(p.addr),isCoarse(p)); });
+  ds.cellCount=addrs.size; ds.cellCoarse=[...addrs.values()].filter(Boolean).length;
+  ds.cellFail=new Set(ds.skipped.filter(s=>s.addr).map(s=>addrKey(s.addr))).size;
   ds.startM=ds.endM=null;
   if(points.length){
     ds.startM=L.marker([points[0].lat,points[0].lon],{icon:seIcon('#16a34a','起'),zIndexOffset:500,title:'起點'});
     ds.endM=L.marker([points.at(-1).lat,points.at(-1).lon],{icon:seIcon('#dc2626','終'),zIndexOffset:500,title:'終點'});
-    ds.startM.on('click',()=>openPointPopup(ds,0));
-    ds.endM.on('click',()=>openPointPopup(ds,points.length-1));
+    ds.startM.on('click',()=>{ if(!pick.key) openPointPopup(ds,0); });
+    ds.endM.on('click',()=>{ if(!pick.key) openPointPopup(ds,points.length-1); });
   }
   ds.cur=L.marker([0,0],{icon:curIcon(color),zIndexOffset:1000,interactive:false});
   ds.cur.bindTooltip(esc(ds.name),{permanent:true,direction:'right',offset:[12,0],className:'cur-label'});
@@ -1006,7 +1210,8 @@ function restyle(){
     ds.markers.forEach((m,i)=>{
       const p=ds.points[i];
       const c=(S.gradient&&p.t!=null&&span>0)?shade(ds.color,(p.t-t0)/span):ds.color;
-      m.setStyle({fillColor:c,color:ds.color});
+      if(isCoarse(p)) m.setStyle({fillColor:'#fff',fillOpacity:.9,color:c,weight:2.2}); // 空心＝約略位置
+      else m.setStyle({fillColor:c,fillOpacity:.95,color:ds.color,weight:1.2});
     });
     ds.cur.setIcon(curIcon(ds.color));
   });
@@ -1079,12 +1284,17 @@ function updateLegend(){
   const vis=visAll.filter(d=>d.timedCount>1);
   const srcs=SOURCES.filter(s=>visAll.some(d=>d.srcCount[s]));
   const showGrad=S.gradient&&S.showPts&&vis.length, showShape=S.showPts&&srcs.length>1;
-  if(!showGrad&&!showShape){ el.style.display='none'; return; }
   el.style.display='';
   let h='';
   if(showGrad) h+='<div>點位顏色深淺＝時間先後</div>'+vis.map(ds=>`<div class="lg-row"><span class="lg-nm" title="${esc(ds.name)}">${esc(ds.name)}</span><div class="lg-bar" style="background:linear-gradient(90deg,${shade(ds.color,0)},${shade(ds.color,1)})"></div></div>`).join('')
     +'<div class="lg-lbl"><span style="margin-left:auto">淺＝較早　深＝較晚</span></div>';
   if(showShape) h+=`<div class="lg-row" style="margin-top:${showGrad?6:0}px;gap:12px"><span>點位形狀＝資料來源</span></div><div class="lg-row" style="gap:12px;flex-wrap:wrap">${srcs.map(s=>`<span style="display:inline-flex;align-items:center;gap:4px">${shapeSvg(s,'#475569')}${s}</span>`).join('')}</div>`;
+  const coarse=S.showPts&&visAll.find(d=>d.cellCoarse);
+  if(coarse){
+    const src=coarse.points.find(isCoarse)?.src||'手機定位';
+    h+=`<div class="lg-row" style="margin-top:${h?6:0}px;gap:12px;flex-wrap:wrap"><span style="display:inline-flex;align-items:center;gap:4px">${shapeSvg(src,'#475569')}實心＝位置較精確</span><span style="display:inline-flex;align-items:center;gap:4px">${shapeSvg(src,'#475569',12,true)}空心＝約略位置</span></div>`;
+  }
+  if(!h){ el.style.display='none'; return; }
   el.innerHTML=h;
 }
 function drawHist(){ // 重新計算各時段點位數量
@@ -1134,6 +1344,7 @@ function updateInfo(force){
       return `<div class="card"><div class="hd"><span class="dot" style="background:${ds.color}"></span>${esc(ds.name)}</div><dl>
         <dt>點位</dt><dd>${ds.points.length} 筆${ds.timedCount<ds.points.length?`（含時間 ${ds.timedCount} 筆）`:''}，${ds.sameMap.size} 個不同位置</dd>
         <dt>來源</dt><dd>${srcSummary(ds)}</dd>
+        ${ds.cellCount||ds.cellFail?`<dt>基地台</dt><dd>${cellSummary(ds)}</dd>`:''}
         ${ds.skipped.length?`<dt>未顯示</dt><dd><a class="warn skip-link" data-id="${ds.id}" href="#">${ds.skipped.length} 筆無法定位（查看）</a></dd>`:''}
         <dt>開始</dt><dd>${fmt(t0)}</dd><dt>結束</dt><dd>${fmt(t1)}</dd>
         <dt>歷時</dt><dd>${t0!=null?fmtDur(t1-t0):'—'}</dd>
@@ -1154,18 +1365,20 @@ function updateInfo(force){
       <dt>最近紀錄</dt><dd>${fmt(p.t)}<br><span class="muted">${S.T-p.t<1000?'播放時間正好在此筆':'播放時間前 '+fmtDur(S.T-p.t)}${ended?'（已是最後一筆）':''}</span></dd>
       <dt>來源</dt><dd style="display:flex;align-items:center;gap:4px">${shapeSvg(p.src,ds.color)}${esc(p.src)}</dd>
       ${p.label?`<dt>地點</dt><dd>${esc(p.label)}</dd>`:''}
-      <dt>座標</dt><dd>${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}${p.coordSrc?'<br><span class="muted">（依高公局門架資料補上）</span>':''}</dd>
+      <dt>座標</dt><dd>${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}${p.coordSrc?'<br><span class="muted">（依高公局門架資料補上）</span>':''}${isCoarse(p)?`<br><span class="warn">（${PREC[p.loc.prec]}）</span>`:''}</dd>
       ${next?`<dt>下一筆</dt><dd>${fmt(next.t)}<span class="muted">（${fmtDur(next.t-p.t)}後，直線 ${fmtDist(haversine(p,next))}）</span></dd>`:''}
       <dt>進度</dt><dd>第 ${ds.curIdx+1} / ${ds.timedCount} 筆</dd></dl></div>`;
   }).join('');
 }
 function popupHtml(ds,i){
   const p=ds.points[i];
-  let h=`<div class="pp"><div class="pp-h">${shapeSvg(p.src,ds.color)}${esc(ds.name)}<span>第 ${i+1} 筆</span></div><table>`;
+  let h=`<div class="pp"><div class="pp-h">${shapeSvg(p.src,ds.color,12,isCoarse(p))}${esc(ds.name)}<span>第 ${i+1} 筆</span></div><table>`;
   h+=`<tr><th>時間</th><td>${fmt(p.t)}</td></tr>`;
   h+=`<tr><th>資料來源</th><td>${esc(p.src)}</td></tr>`;
+  if(p.addr) h+=`<tr><th>基地台地址</th><td>${esc(p.addr)}</td></tr>`;
   h+=`<tr><th>座標</th><td>${p.lat.toFixed(6)}, ${p.lon.toFixed(6)} <a href="https://www.google.com/maps?q=${p.lat},${p.lon}" target="_blank" rel="noopener">Google 地圖</a></td></tr>`;
   if(p.coordSrc) h+=`<tr><th>座標來源</th><td class="warn">${esc(p.coordSrc)}</td></tr>`;
+  if(p.loc) h+=`<tr><th>位置依據</th><td class="${isCoarse(p)?'warn':''}">${PREC[p.loc.prec]}：${esc(p.loc.basis)}<br><a href="#" class="cell-fix" data-key="${esc(addrKey(p.addr))}">${isCoarse(p)?'校正此基地台位置':'修改此基地台位置'}</a></td></tr>`;
   if(p.gap!=null) h+=`<tr><th>距前一筆</th><td>${fmtDur(p.gap)}，直線距離 ${fmtDist(p.dist)}</td></tr>`;
   Object.entries(p.props||{}).slice(0,25).forEach(([k,v])=>{ const s=String(v); h+=`<tr><th>${esc(k)}</th><td>${esc(s.length>200?s.slice(0,200)+'…':s)}</td></tr>`; });
   h+='</table>';
@@ -1173,7 +1386,9 @@ function popupHtml(ds,i){
   if(same.length>1){
     h+=`<div class="same"><b>此位置共 ${same.length} 筆紀錄</b>`;
     const multiSrc=Object.keys(ds.srcCount).length>1;
-    same.slice(0,200).forEach(j=>{ h+=`<a data-ds="${ds.id}" data-i="${j}" class="${j===i?'cur':''}">${fmt(ds.points[j].t)}${multiSrc?`　<span class="muted">${esc(ds.points[j].src)}</span>`:''}</a>`; });
+    // 同一個中心點可能來自不同地址的基地台（例如同一村里），此時列出地址
+    const multiLabel=new Set(same.map(j=>ds.points[j].label)).size>1&&same.some(j=>ds.points[j].addr);
+    same.slice(0,200).forEach(j=>{ const q=ds.points[j]; h+=`<a data-ds="${ds.id}" data-i="${j}" class="${j===i?'cur':''}">${fmt(q.t)}${multiSrc?`　<span class="muted">${esc(q.src)}</span>`:''}${multiLabel?`　<span class="muted">${esc(q.label)}</span>`:''}</a>`; });
     if(same.length>200) h+=`<span class="muted">…其餘 ${same.length-200} 筆省略</span>`;
     h+='</div>';
   }
@@ -1184,6 +1399,7 @@ function openPointPopup(ds,i){
   L.popup({maxWidth:360,autoPanPadding:[30,30]}).setLatLng([p.lat,p.lon]).setContent(popupHtml(ds,i)).openOn(map);
 }
 map.on('popupopen',e=>{
+  e.popup.getElement().querySelectorAll('.cell-fix').forEach(a=>a.addEventListener('click',ev=>{ ev.preventDefault(); openCellDlg(a.dataset.key); }));
   e.popup.getElement().querySelectorAll('.same a').forEach(a=>a.addEventListener('click',()=>{
     const ds=S.datasets.find(d=>d.id===+a.dataset.ds); const i=+a.dataset.i; if(!ds) return;
     if(S.mode==='timeline'&&ds.points[i].t!=null){ pause(); S.T=ds.points[i].t; S.idxF=idxFromT(S.T); refresh(true); }
@@ -1197,6 +1413,12 @@ map.on('popupopen',e=>{
 function srcSummary(ds){
   return SOURCES.filter(s=>ds.srcCount[s]).map(s=>`<span style="white-space:nowrap">${shapeSvg(s,ds.color,11)} ${s} ${ds.srcCount[s]} 筆</span>`).join('　')||'0 筆';
 }
+function cellSummary(ds){
+  const parts=[`${ds.cellCount} 個`];
+  if(ds.cellCoarse) parts.push(`<span class="warn">${ds.cellCoarse} 個為約略位置</span>`);
+  if(ds.cellFail) parts.push(`<span class="warn">${ds.cellFail} 個無法定位</span>`);
+  return parts.join('，')+`（<a href="#" class="cell-link">${ds.cellCoarse||ds.cellFail?'校正':'檢視'}</a>）`;
+}
 function openSkipList(ds){
   const list=ds.skipped.slice().sort((a,b)=>(a.t??Infinity)-(b.t??Infinity));
   $('#skipSub').textContent=`${ds.name}：共 ${list.length} 筆，因沒有可用座標，未顯示在地圖上`;
@@ -1205,6 +1427,7 @@ function openSkipList(ds){
   $('#skipDlg').showModal();
 }
 document.addEventListener('click',e=>{
+  if(e.target.closest('.cell-link')){ e.preventDefault(); openCellDlg(); return; }
   const a=e.target.closest('.skip-link'); if(!a) return;
   e.preventDefault();
   const ds=S.datasets.find(d=>d.id===+a.dataset.id); if(ds) openSkipList(ds);
@@ -1216,7 +1439,7 @@ function renderLayerList(){
     <input type="checkbox" class="vis" ${ds.visible?'checked':''} title="顯示 / 隱藏">
     <input type="color" class="col" value="${ds.color}" title="變更顏色">
     <div class="meta"><div class="nm" title="${esc(ds.name)}">${esc(ds.name)}</div>
-      <small>${srcSummary(ds)}<br>${ds.timedCount?fmt(ds.times[0])+'<br>~ '+fmt(ds.times[ds.timedCount-1]):'<span class="warn">無時間資訊</span>'}
+      <small>${srcSummary(ds)}<br>${ds.cellCount||ds.cellFail?'基地台 '+cellSummary(ds)+'<br>':''}${ds.timedCount?fmt(ds.times[0])+'<br>~ '+fmt(ds.times[ds.timedCount-1]):'<span class="warn">無時間資訊</span>'}
       ${ds.skipped.length?`<br><a class="warn skip-link" data-id="${ds.id}" href="#">⚠ ${ds.skipped.length} 筆無法定位，未顯示（查看）</a>`:''}</small></div>
     <button class="icon zoom" title="縮放至此圖層">⌖</button>
     <button class="icon del" title="移除此圖層">✕</button></li>`).join('');
@@ -1344,7 +1567,7 @@ $('#cPts').onchange=e=>{ S.showPts=e.target.checked; updateLegend(); refresh(tru
 $('#cGrad').onchange=e=>{ S.gradient=e.target.checked; restyle(); updateLegend(); refresh(true); };
 $('#btnFit').onclick=fitAll;
 document.addEventListener('keydown',e=>{
-  if(S.mode!=='timeline'||$('#mapDlg').open) return;
+  if(S.mode!=='timeline'||document.querySelector('dialog[open]')) return;
   const tg=e.target;
   if(/^(INPUT|SELECT|TEXTAREA)$/.test(tg.tagName)&&tg.type!=='range'&&tg.type!=='checkbox') return;
   if(e.code==='Space'){ e.preventDefault(); S.playing?pause():play(); }
@@ -1359,7 +1582,7 @@ window.addEventListener('resize',()=>drawHist());
  *  欄位對應對話框
  * ========================================================= */
 const dlg={el:$('#mapDlg'),resolve:null,sheets:null,fileName:'',result:null};
-const SELS=['selPair','selLat','selLon','selTime','selDate','selLabel','selGroup'];
+const SELS=['selPair','selLat','selLon','selTime','selDate','selLabel','selGroup','selAddr'];
 function openMapping(fileName,sheets){
   return new Promise(resolve=>{
     dlg.resolve=resolve; dlg.sheets=sheets; dlg.fileName=fileName; dlg.result=null;
@@ -1388,13 +1611,13 @@ function buildColumns(){
   const d=detectColumns(rows,h);
   $('#selCoordMode').value=d.mode;
   $('#selPair').value=d.pair; $('#selLat').value=d.lat; $('#selLon').value=d.lon;
-  $('#selTime').value=d.time; $('#selDate').value=d.date; $('#selLabel').value=d.label; $('#selGroup').value=d.group;
+  $('#selTime').value=d.time; $('#selDate').value=d.date; $('#selLabel').value=d.label; $('#selGroup').value=d.group; $('#selAddr').value=d.addr;
   $('#selSrc').value=d.src; dlg.etc=d.etc;
   updateDlg();
 }
 function getMapping(){
   const v=id=>+$('#'+id).value;
-  return {mode:$('#selCoordMode').value,pair:v('selPair'),lat:v('selLat'),lon:v('selLon'),time:v('selTime'),date:v('selDate'),label:v('selLabel'),group:v('selGroup'),
+  return {mode:$('#selCoordMode').value,pair:v('selPair'),lat:v('selLat'),lon:v('selLon'),time:v('selTime'),date:v('selDate'),label:v('selLabel'),group:v('selGroup'),addr:v('selAddr'),
     src:$('#selSrc').value, etc:dlg.etc};
 }
 function computeDlg(){ const rows=curRows(), h=headerIdx(); return extractPoints(rows,h,getMapping(),colNames(rows,h)); }
@@ -1410,12 +1633,20 @@ function updateDlg(){
   const mp=getMapping();
   document.querySelectorAll('.f-pair').forEach(e=>e.style.display=mp.mode==='pair'?'':'none');
   document.querySelectorAll('.f-split').forEach(e=>e.style.display=mp.mode==='split'?'':'none');
+  document.querySelectorAll('.f-addr').forEach(e=>e.style.display=mp.mode==='addr'?'':'none');
   const {pts,bad,noTime,filled}=computeDlg();
   const groups=groupPoints(pts,mp,'');
   $('#nameWrap').style.display=mp.group>=0?'none':'';
   let mn=Infinity,mx=-Infinity,nt=0; pts.forEach(p=>{ if(p.t!=null){ nt++; if(p.t<mn) mn=p.t; if(p.t>mx) mx=p.t; } });
   let html=`可用點位 <b>${pts.length}</b> 筆`;
   if(filled) html+=`（其中 <b>${filled}</b> 筆原檔無座標，已依高公局門架資料補上）`;
+  if(mp.mode==='addr'){
+    if(!VILL) html+=`<br><span class="warn">村里中心點資料未載入，只能使用基地台座標對照表定位</span>`;
+    const by={manual:new Set(),village:new Set(),town:new Set()}; pts.forEach(p=>by[p.loc.prec].add(addrKey(p.addr)));
+    const nAddr=by.manual.size+by.village.size+by.town.size;
+    if(nAddr) html+=`<br>依地址換算位置：共 <b>${nAddr}</b> 個不同地址，對照表座標 ${by.manual.size} 個、村里中心 ${by.village.size} 個、鄉鎮市區中心 ${by.town.size} 個`
+      +(by.village.size+by.town.size?`<br><span class="warn">村里／鄉鎮市區中心只是約略位置（地圖上以空心點表示），匯入後可在「基地台定位」校正</span>`:'');
+  }
   if(bad) html+=`<br><span class="warn">${bad} 筆無法定位，不會顯示在地圖上；匯入後可在圖層清單查看明細</span>`;
   if(mp.etc&&!GANTRY) html+=`<br><span class="warn">門架座標資料未載入，缺座標的 ETC 紀錄無法補齊</span>`;
   if(mp.time<0&&mp.date<0) html+=`<br><span class="warn">未指定時間欄：可顯示點位，但無法使用時間軸播放</span>`;
@@ -1431,7 +1662,7 @@ function updateDlg(){
   // 預覽表
   const rows=curRows(), h=headerIdx(), names=colNames(rows,h);
   const tags={}; const tg=(i,l)=>{ if(i>=0) tags[i]=(tags[i]?tags[i]+'、':'')+l; };
-  if(mp.mode==='pair') tg(mp.pair,'經緯度'); else { tg(mp.lat,'緯度'); tg(mp.lon,'經度'); }
+  if(mp.mode==='pair') tg(mp.pair,'經緯度'); else if(mp.mode==='addr') tg(mp.addr,'地址'); else { tg(mp.lat,'緯度'); tg(mp.lon,'經度'); }
   tg(mp.time,'時間'); tg(mp.date,'日期'); tg(mp.label,'標籤'); tg(mp.group,'分組');
   let t='<tr>'+names.map((n,i)=>`<th class="${tags[i]?'hl':''}">${tags[i]?`<span class="tag">▼ ${tags[i]}</span>`:''}${esc(n)}</th>`).join('')+'</tr>';
   rows.slice(h+1,h+9).forEach(r=>{ t+='<tr>'+names.map((_,i)=>{ const v=r&&r[i]!=null?String(r[i]):''; return `<td class="${tags[i]?'hl':''}" title="${esc(v)}">${esc(v.length>60?v.slice(0,60)+'…':v)}</td>`; }).join('')+'</tr>'; });
@@ -1464,12 +1695,7 @@ async function importFile(f){
   const ext=((f.name.match(/\.([^.]+)$/)||[])[1]||'').toLowerCase();
   const base=f.name.replace(/\.[^.]+$/,'');
   const buf=await f.arrayBuffer();
-  if(['xlsx','xls','xlsm','xlsb','ods'].includes(ext)){
-    if(!window.XLSX) throw new Error('Excel 解析元件未載入（需要網路連線）');
-    const wb=XLSX.read(buf,{type:'array'});
-    const sheets=wb.SheetNames.map(n=>({name:n,rows:XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:''})})).filter(s=>s.rows.length);
-    return importTable(f.name,sheets);
-  }
+  if(['xlsx','xls','xlsm','xlsb','ods'].includes(ext)) return importTable(f.name,excelSheets(buf));
   if(ext==='kmz') throw new Error('KMZ 為壓縮檔，請先解壓縮取出其中的 .kml 再匯入');
   const text=decodeText(buf), head=text.trimStart();
   if(ext==='gpx'||/^<\?xml[\s\S]{0,300}<gpx[\s>]/i.test(head)||/^<gpx[\s>]/i.test(head)) return addParsed(base,parseGPX(text));
@@ -1479,9 +1705,16 @@ async function importFile(f){
     if(Array.isArray(o)) return importTable(f.name,[{name:'JSON',rows:objectsToRows(o)}]);
     return addParsed(base,parseGeoJSON(o));
   }
+  return importTable(f.name,csvSheets(text));
+}
+function excelSheets(buf){
+  if(!window.XLSX) throw new Error('Excel 解析元件未載入（需要網路連線）');
+  const wb=XLSX.read(buf,{type:'array'});
+  return wb.SheetNames.map(n=>({name:n,rows:XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:''})})).filter(s=>s.rows.length);
+}
+function csvSheets(text){
   if(!window.Papa) throw new Error('CSV 解析元件未載入（需要網路連線）');
-  const res=Papa.parse(text,{skipEmptyLines:'greedy'});
-  return importTable(f.name,[{name:'資料',rows:res.data}]);
+  return [{name:'資料',rows:Papa.parse(text,{skipEmptyLines:'greedy'}).data}];
 }
 function addParsed(name,pts){
   if(!pts.length) throw new Error('檔案中找不到任何座標點');
@@ -1492,6 +1725,7 @@ function addParsed(name,pts){
 async function importTable(fileName,sheets){
   if(!sheets.length||sheets.every(s=>s.rows.length<2)) throw new Error('檔案中沒有資料列');
   sheets.forEach(s=>{ s.rows=s.rows.map(r=>Array.isArray(r)?r.map(v=>typeof v==='string'&&v.includes('&')?decodeEnt(v):v):r); });
+  if(importCellTable(sheets)) return; // 基地台座標對照表：直接併入，不當成點位紀錄
   const groups=await openMapping(fileName,sheets);
   if(!groups) return;
   const before=new Set(S.datasets.map(d=>d.key));
@@ -1502,6 +1736,126 @@ async function importTable(fileName,sheets){
     +(merged.length?`；${merged.join('、')} 已與既有的同一標的合併`:'')
     +(nSkip?`；${nSkip} 筆無法定位未顯示`:''),6000);
 }
+
+/* =========================================================
+ *  基地台座標對照表 / 基地台定位視窗 / 地圖點選
+ * ========================================================= */
+const today=()=>fmt(Date.now()).slice(0,10);
+// 匯入對照表：需有標題含「基地台」的地址欄，以及緯度、經度（或經緯度）欄；回傳是否為對照表
+function importCellTable(sheets){
+  for(const sh of sheets){
+    const rows=sh.rows, h=detectHeaderRow(rows).row, names=colNames(rows,h), d=detectColumns(rows,h);
+    if(d.addr<0||!/基地台/.test(names[d.addr])) continue;
+    const split=d.lat>=0&&d.lon>=0; if(!split&&d.pair<0) continue;
+    const noteCol=names.findIndex(n=>/備註|note/i.test(n)), updCol=names.findIndex(n=>/更新/.test(n));
+    if(names.some((n,i)=>i!==updCol&&(hit('time',n)||hit('date',n)))) continue; // 有時間欄的是紀錄檔，不是對照表
+    let add=0, upd=0;
+    for(const row of rows.slice(h+1)){
+      if(!row) continue;
+      const a=String(row[d.addr]??'').trim(); if(!a) continue;
+      const [lat,lon]=split?[parseCoord(row[d.lat]),parseCoord(row[d.lon])]:parsePair(row[d.pair]);
+      if(!validLL(lat,lon)) continue;
+      const k=addrKey(a), old=CELLS.get(k);
+      const ut=updCol>=0?parseTime(row[updCol]):null, u=ut!=null?fmt(ut).slice(0,10):'';
+      if(old&&old.updated&&u&&old.updated>u) continue; // 本機的校正比較新，保留本機的
+      const rec={addr:a,lat:+lat.toFixed(6),lon:+lon.toFixed(6),note:noteCol>=0?String(row[noteCol]??'').trim():'',updated:u||today()};
+      if(old){ if(old.lat===rec.lat&&old.lon===rec.lon) continue; upd++; } else add++;
+      CELLS.set(k,rec);
+    }
+    saveCells(); relocateAll(); if($('#cellDlg').open) renderCellTable();
+    toast(`已匯入基地台座標對照表：新增 ${add} 個、更新 ${upd} 個（這台電腦目前共記住 ${CELLS.size} 個基地台）`,6000);
+    return true;
+  }
+  return false;
+}
+function exportCells(){
+  if(!CELLS.size){ toast('這台電腦還沒有記住任何基地台座標，校正位置後才能匯出'); return; }
+  const q=v=>/[",\r\n]/.test(v)?`"${v.replace(/"/g,'""')}"`:v;
+  const lines=[['基地台地址','緯度','經度','備註','更新日期'].join(',')];
+  [...CELLS.values()].sort((a,b)=>a.addr.localeCompare(b.addr,'zh-Hant'))
+    .forEach(c=>lines.push([c.addr,c.lat.toFixed(6),c.lon.toFixed(6),c.note||'',c.updated||''].map(v=>q(String(v))).join(',')));
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob(['﻿'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}));
+  a.download=`基地台座標對照表_${today().replace(/-/g,'')}.csv`;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+  toast(`已匯出 ${CELLS.size} 個基地台座標。請存放在單位內部的共用資料夾，不要上傳到公開網站`,6000);
+}
+function cellRows(){ // 目前所有圖層中依地址定位的基地台（含無法定位的）
+  const m=new Map();
+  const get=(addr,loc)=>{ const k=addrKey(addr); if(!m.has(k)) m.set(k,{key:k,addr,n:0,loc}); return m.get(k); };
+  S.datasets.forEach(ds=>{
+    ds.raw.forEach(p=>{ if(p.addr!=null) get(p.addr,p.loc).n++; });
+    ds.skipped.forEach(s=>{ if(s.addr) get(s.addr,null).n++; });
+  });
+  return [...m.values()];
+}
+const precOf=r=>r.loc?r.loc.prec:'none';
+function renderCellTable(){
+  const all=cellRows(), cnt=k=>all.filter(r=>precOf(r)===k).length;
+  const order={none:0,town:1,village:2,manual:3};
+  const q=addrKey($('#cellSearch').value), only=$('#cellOnlyCoarse').checked;
+  const list=all.filter(r=>(!only||precOf(r)!=='manual')&&(!q||r.key.includes(q))).sort((a,b)=>order[precOf(a)]-order[precOf(b)]||b.n-a.n);
+  $('#cellSub').textContent=(all.length?`目前圖層共 ${all.length} 個基地台：對照表座標 ${cnt('manual')} 個、村里中心 ${cnt('village')} 個、鄉鎮市區中心 ${cnt('town')} 個、無法定位 ${cnt('none')} 個`:'目前沒有依地址定位的圖層')
+    +`；這台電腦的對照表共記住 ${CELLS.size} 個基地台`;
+  const label={manual:'對照表座標',village:'村里中心',town:'鄉鎮市區中心',none:'無法定位'};
+  $('#cellTable').innerHTML='<tr><th>基地台地址</th><th>紀錄數</th><th>目前位置</th><th>校正位置</th></tr>'+(list.length?list.map(r=>{
+    const p=precOf(r);
+    return `<tr data-key="${esc(r.key)}"><td class="addr">${esc(r.addr)}</td><td>${r.n}</td>
+      <td><span class="badge b-${p}">${label[p]}</span>${r.loc?`<br><span class="muted" style="font-size:12px">${r.loc.lat.toFixed(5)}, ${r.loc.lon.toFixed(5)}</span>`:''}</td>
+      <td><div class="fix"><input placeholder="貼上座標，如 25.0634,121.4987" title="緯度,經度（十進位或度分秒），或 TWD97 二度分帶 X,Y">
+        <button class="btn" data-act="set">套用</button><button class="btn" data-act="pick" title="關閉視窗，在地圖上點出正確位置">地圖點選</button>
+        ${p==='manual'?'<button class="btn" data-act="clear" title="刪除對照表中的座標，改回依地址的村里中心換算">清除</button>':''}</div></td></tr>`;
+  }).join(''):`<tr><td colspan="4" class="muted" style="text-align:center;padding:14px">${all.length?'沒有符合條件的基地台（可取消勾選上方的篩選）':'請先匯入只有基地台地址的連線紀錄'}</td></tr>`);
+}
+function openCellDlg(focusKey){
+  if(focusKey){ $('#cellOnlyCoarse').checked=false; $('#cellSearch').value=focusKey; }
+  renderCellTable();
+  if(!$('#cellDlg').open) $('#cellDlg').showModal();
+}
+function setCell(key,addr,lat,lon,note){
+  CELLS.set(key,{addr:String(addr).trim(),lat:+lat.toFixed(6),lon:+lon.toFixed(6),note,updated:today()});
+  saveCells(); relocateAll(); renderCellTable();
+  toast(`已更新「${addr}」的位置，並記在這台電腦的對照表`);
+}
+$('#cellTable').addEventListener('click',e=>{
+  const b=e.target.closest('button[data-act]'); if(!b) return;
+  const tr=b.closest('tr'), r=cellRows().find(x=>x.key===tr.dataset.key); if(!r) return;
+  if(b.dataset.act==='set'){
+    const c=parseUserCoord(tr.querySelector('input').value);
+    if(!c){ toast('無法辨識座標，請輸入「緯度,經度」，例如 25.0634,121.4987'); return; }
+    setCell(r.key,r.addr,c[0],c[1],'手動輸入');
+  }
+  if(b.dataset.act==='pick') startPick(r.key,r.addr,r.loc?[r.loc.lat,r.loc.lon]:null);
+  if(b.dataset.act==='clear'){ CELLS.delete(r.key); saveCells(); relocateAll(); renderCellTable(); toast('已清除，改回依地址的村里中心換算'); }
+});
+$('#cellTable').addEventListener('keydown',e=>{ if(e.key==='Enter'&&e.target.matches('.fix input')) e.target.parentElement.querySelector('[data-act=set]').click(); });
+$('#cellOnlyCoarse').onchange=renderCellTable;
+$('#cellSearch').oninput=renderCellTable;
+$('#cellExport').onclick=exportCells;
+$('#cellImport').onclick=()=>$('#cellFile').click();
+$('#cellFile').onchange=async e=>{
+  const f=e.target.files[0]; e.target.value=''; if(!f) return;
+  try{
+    const buf=await f.arrayBuffer();
+    const sheets=/\.(xlsx|xls|xlsm|ods)$/i.test(f.name)?excelSheets(buf):csvSheets(decodeText(buf));
+    if(!importCellTable(sheets)) toast('這個檔案不是基地台座標對照表（需要「基地台地址」與緯度、經度欄）',6000);
+  }catch(err){ console.error(err); toast(`「${f.name}」匯入失敗：${err.message||err}`); }
+};
+// 地圖點選：關閉視窗 → 在地圖上點一下 → 存入對照表 → 回到視窗
+const pick={key:null,addr:''};
+function startPick(key,addr,center){
+  Object.assign(pick,{key,addr});
+  $('#cellDlg').close(); map.closePopup();
+  document.body.classList.add('picking');
+  $('#pickBar').innerHTML=`<span>請在地圖上點選「${esc(addr)}」的正確位置</span><button class="btn" id="pickCancel">取消（Esc）</button>`;
+  $('#pickBar').hidden=false;
+  $('#pickCancel').onclick=endPick;
+  if(center) map.setView(center,Math.max(map.getZoom(),16));
+}
+function endPick(){ pick.key=null; document.body.classList.remove('picking'); $('#pickBar').hidden=true; openCellDlg(); }
+map.on('click',e=>{ if(!pick.key) return; const {key,addr}=pick; setCell(key,addr,e.latlng.lat,e.latlng.lng,'地圖點選'); endPick(); });
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&pick.key){ e.preventDefault(); endPick(); } });
+
 $('#btnPick').onclick=()=>$('#fileInput').click();
 $('#fileInput').onchange=e=>{ const fs=[...e.target.files]; e.target.value=''; handleFiles(fs); };
 let dragDepth=0;
@@ -1544,15 +1898,28 @@ function sampleCamRows(){ // 範例車辨紀錄：虛構車牌、虛構攝影機
   drive('BBB-0002',route3,D(1,9,10)); drive('BBB-0002',route2.slice().reverse(),D(1,15,0)); drive('BBB-0002',route1,D(2,10,30));
   return rows;
 }
+function sampleCellRows(){ // 範例手機連線紀錄：虛構門號、虛構門牌（村里名稱為真實行政區，只用來示範換算）
+  const rows=[['門號','開始時間','結束時間','連線秒數','基地台位置']];
+  const site=[
+    '新北市三重區民生里範例路1號樓頂(4G)','新北市三重區重陽里範例街20號8樓(4G)','新北市三重區五常里範例路三段5號(4G)',
+    '新北市三重區福樂里範例段123地號(4G)','新北市三重區範例大道100號(4G)','臺北市大同區大有里範例北路88號屋頂(4G)',
+    '臺北市大同區國慶里範例街7號(5G)','範例機房（無地址資訊）(4G)'
+  ];
+  const seq=[[0,8,10,600],[0,8,25,300],[1,8,40,900],[0,9,5,1200],[2,9,40,600],[3,10,15,420],[4,10,45,300],[5,11,30,1500],
+    [6,12,10,900],[5,12,45,600],[7,13,20,240],[1,14,5,1800],[0,14,50,600],[2,16,0,900],[4,17,10,600],[0,18,30,1200]];
+  const at=(h,m,s=0)=>new Date(2026,11,1,h,m,s).getTime();
+  seq.forEach(([i,h,m,dur])=>{ const t0=at(h,m); rows.push(['範例手機A',fmt(t0),fmt(t0+dur*1000),dur,site[i]]); });
+  return rows;
+}
 function loadSample(){
   let n=0;
-  for(const rows of [sampleCamRows(),sampleEtcRows()]){
+  for(const rows of [sampleCamRows(),sampleEtcRows(),sampleCellRows()]){
     if(rows.length<2) continue;
     const h=detectHeaderRow(rows).row, mp=detectColumns(rows,h);
     const {pts,skipped}=extractPoints(rows,h,mp,colNames(rows,h));
     groupPoints(pts,mp,'範例',skipped).forEach(g=>{ if(g.pts.length){ addDataset(g.name,g.pts,g.skipped); n+=g.pts.length; } });
   }
-  toast(`已載入範例資料：兩台虛構車輛的車辨與 ETC 紀錄，共 ${n} 筆`);
+  toast(`已載入範例資料：兩台虛構車輛的車辨與 ETC 紀錄，以及一支虛構手機的基地台紀錄，共 ${n} 筆`);
 }
 $('#btnSample').onclick=loadSample;
 
@@ -1578,8 +1945,6 @@ $('#btnHelp').onclick=()=>openHelp();
 $('#helpBody').addEventListener('scroll',syncHelpNav);
 $('#helpNav').addEventListener('click',e=>{ const a=e.target.closest('a'); if(!a) return; e.preventDefault(); openHelp(a.getAttribute('href').slice(1)); });
 const QS_KEY='gpsTrackViewer.hideQuickStart';
-const lsGet=k=>{ try{ return localStorage.getItem(k); }catch(e){ return null; } };
-const lsSet=(k,v)=>{ try{ localStorage.setItem(k,v); }catch(e){} };
 function closeQuickStart(){ if($('#qsHide').checked) lsSet(QS_KEY,'1'); $('#qsDlg').close(); }
 $('#qsStart').onclick=closeQuickStart;
 $('#qsSample').onclick=()=>{ closeQuickStart(); loadSample(); };
@@ -1599,15 +1964,23 @@ function runDemo(mode){
     S.T=new Date(2026,11,1,10,6,30).getTime(); refresh(true); fitAll();
   }
   if(mode==='skip'&&aaa) openSkipList(aaa);
+  const phone=S.datasets.find(d=>d.cellCount);
+  if(mode==='cellmap'&&phone){ // 基地台點位：顯示約略位置的彈窗
+    const i=phone.points.findIndex(p=>p.loc?.prec==='village'&&/大有里/.test(p.addr));
+    fitAll(); if(i>=0){ map.setView([phone.points[i].lat,phone.points[i].lon+0.01],15); openPointPopup(phone,i); }
+  }
+  if(mode==='cell') openCellDlg();
 }
 
 /* ========================================================= */
 (function init(){
   const off=-new Date().getTimezoneOffset();
   $('#tzNote').innerHTML=`時間以本機時區（UTC${off>=0?'+':'-'}${pad(Math.floor(Math.abs(off)/60))}:${pad(Math.abs(off)%60)}）顯示；檔案中未註明時區的時間視為本機時間。民國年（如 115/12/01）會自動換算。<br>資料只在本機瀏覽器中處理，不會上傳；地圖底圖需要網路。`
-    +(GANTRY?`<br>ETC 門架座標：交通部高速公路局「國道計費門架座標及里程牌價表」（${esc(GANTRY.updated)} 版，政府資料開放授權條款第1版）`:'');
+    +(GANTRY?`<br>ETC 門架座標：交通部高速公路局「國道計費門架座標及里程牌價表」（${esc(GANTRY.updated)} 版，政府資料開放授權條款第1版）`:'')
+    +(VILL?`<br>村里中心點：內政部國土測繪中心「村里界圖」（${esc(VILL.updated)} 版，政府資料開放授權條款第1版）`:'');
   buildSpeedOptions(); renderLayerList();
   if(GANTRY) $('#helpGantryVer').textContent=`（${GANTRY.updated} 版，共 ${GANTRY.count} 座門架）`;
+  if(VILL) $('#helpVillVer').textContent=`（${VILL.updated} 版，共 ${VILL.count} 個村里）`;
   const demo=new URLSearchParams(location.search).get('demo');
   if(demo) runDemo(demo);
   else if(lsGet(QS_KEY)!=='1') $('#qsDlg').showModal(); // 第一次開啟時顯示快速上手

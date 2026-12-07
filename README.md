@@ -1,6 +1,6 @@
 # GPS 軌跡檢視器
 
-把車辨、國道 ETC 等點位紀錄匯入地圖，可以「全部顯示」或「依時間軸播放」來看移動軌跡。
+把車辨、國道 ETC、手機連線紀錄（基地台）等點位紀錄匯入地圖，可以「全部顯示」或「依時間軸播放」來看移動軌跡。
 這份 README 是給**維護者**看的；使用者的操作說明都在網頁裡（右上角「使用說明」）。
 
 ## 資料安全（請先讀）
@@ -9,7 +9,8 @@
 - **真實案件資料絕對不可以放進這個 repo。** `.gitignore` 已排除專案根目錄的資料檔
   （`*.xlsx`、`*.csv`、`*.txt`、`*.gpx`、`*.kml`、`*.json` 等），但只限根目錄；
   請不要把資料檔放進子資料夾，commit 前用 `git status` 確認沒有資料檔。
-- 說明文件的截圖只能用工具內建的範例資料（車牌 AAA-0001、BBB-0002 都是虛構的）。
+- 說明文件的截圖只能用工具內建的範例資料（車牌 AAA-0001、BBB-0002、範例手機A 與範例門牌都是虛構的）。
+- **基地台座標對照表**（使用者校正的基地台座標）只存在各自的瀏覽器，匯出的 CSV 放單位內部共用資料夾，**不可放進這個 repo**。
 
 ## 檔案結構
 
@@ -18,8 +19,10 @@
 | `GPS軌跡檢視器.html` | 工具本體（單一 HTML 檔，含介面、程式與網頁內說明） |
 | `index.html` | 轉址到工具本體，讓網址可以只到 repository 名稱為止 |
 | `data/etc-gantries.js` | 國道計費門架座標，用來補 ETC 紀錄缺少的座標（自動產生，勿手改） |
+| `data/tw-villages.js` | 村里與鄉鎮市區中心點，用來把基地台地址換算成約略位置（自動產生，勿手改） |
 | `docs/img/*.jpg` | 網頁內使用說明的截圖（自動產生） |
 | `tools/update_etc_gantries.py` | 更新門架座標資料 |
+| `tools/update_villages.py` | 更新村里中心點資料 |
 | `tools/make_help_screenshots.py` | 重新產生說明截圖 |
 | `功能規劃.md` | 已完成與待辦的功能、日後擴充的構想 |
 
@@ -37,10 +40,11 @@ python -m http.server 8765 --bind 127.0.0.1
 再用瀏覽器開啟 <http://localhost:8765/GPS軌跡檢視器.html>。
 
 展示模式（截圖用，會自動載入範例資料）：在網址後面加 `?demo=all`，
-可用的值有 `all`、`import`、`popup`、`timeline`、`skip`、`quickstart`。
+可用的值有 `all`、`import`、`popup`、`timeline`、`skip`、`cellmap`、`cell`、`quickstart`。
 
 「快速入門」視窗勾選「不再顯示」後會記在瀏覽器的 localStorage
 （`gpsTrackViewer.hideQuickStart`），要重新看到它請清除這個值，或在網頁中按「使用說明」。
+基地台座標對照表記在 `gpsTrackViewer.cellSites`。
 
 ## 更新門架座標資料
 
@@ -60,6 +64,24 @@ python tools/update_etc_gantries.py 下載的檔案.csv
 
 執行後會改寫 `data/etc-gantries.js`，網頁頁尾與說明中的「門架資料版本」也會跟著更新。
 手動下載的 CSV 用完即可刪除；暫放時請放在專案根目錄（`*.csv` 已被排除），放在子資料夾可能會被誤 commit。
+
+## 更新村里中心點資料
+
+資料來源：內政部國土測繪中心「村里界圖(TWD97經緯度)」（<https://data.gov.tw/dataset/7438>）。
+村里有調整（合併、改名）時再更新即可。腳本會讀取 SHP 並計算每個村里與鄉鎮市區的中心點。
+
+```powershell
+python tools/update_villages.py
+```
+
+線上下載失敗時，到上面的資料集頁面手動下載 SHP 壓縮檔，再指定檔名執行：
+
+```powershell
+python tools/update_villages.py 下載的檔案.zip
+```
+
+基地台地址的換算順序：對照表座標 → 地址中的村里中心 → 鄉鎮市區中心；地址比對會忽略空白、「台／臺」，
+並接受改制前的「村／里」「鄉鎮市／區」與舊縣名。全部在瀏覽器內完成，不呼叫任何外部服務。
 
 ## 重新產生說明截圖
 
@@ -84,4 +106,5 @@ python tools/make_help_screenshots.py
 ## 授權與資料來源
 
 - 門架座標：交通部高速公路局，依「政府資料開放授權條款第1版」使用，網頁頁尾已標示出處。
+- 村里界：內政部國土測繪中心，依「政府資料開放授權條款第1版」使用，網頁頁尾已標示出處。
 - 地圖底圖：© OpenStreetMap contributors。

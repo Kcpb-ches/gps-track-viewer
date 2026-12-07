@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import urllib.parse
 
 from PIL import Image
@@ -27,6 +28,8 @@ SHOTS = {  # 檔名: 展示模式
     "popup": "popup",
     "timeline": "timeline",
     "skip": "skip",
+    "cellmap": "cellmap",
+    "cell": "cell",
 }
 BROWSERS = [
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
@@ -66,6 +69,14 @@ def main():
                     "--virtual-time-budget=25000", f"--user-data-dir={pathlib.Path(tmp) / 'profile'}",
                     f"--screenshot={png}", f"{base}?demo={mode}",
                 ], check=True, timeout=120, capture_output=True)
+                # Edge 有待套用的更新時，啟動程式會先結束、截圖稍後才寫入，需等候檔案出現
+                for _ in range(120):
+                    if png.exists() and png.stat().st_size > 0:
+                        time.sleep(0.5)
+                        break
+                    time.sleep(0.5)
+                else:
+                    raise SystemExit(f"瀏覽器沒有產生截圖：{name}")
                 Image.open(png).convert("RGB").save(OUT / f"{name}.jpg", quality=82, optimize=True)
                 print(f"已產生 docs/img/{name}.jpg")
     finally:
