@@ -164,7 +164,7 @@ body.demo #toasts{display:none}
 #cellTable .fix input{width:170px;padding:3px 6px;border:1px solid #cfd4dc;border-radius:6px;font-size:12px}
 #cellTable .btn{padding:3px 8px;font-size:12px}
 .badge{display:inline-block;padding:1px 7px;border-radius:10px;font-size:12px;white-space:nowrap}
-.b-manual{background:#dcfce7;color:#166534}.b-village{background:#fef3c7;color:#92400e}.b-town{background:#ffedd5;color:#9a3412}.b-none{background:#fee2e2;color:#991b1b}
+.b-manual{background:#dcfce7;color:#166534}.b-file{background:#dbeafe;color:#1e40af}.b-village{background:#fef3c7;color:#92400e}.b-town{background:#ffedd5;color:#9a3412}.b-none{background:#fee2e2;color:#991b1b}
 #pickBar{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:800;background:#1f2937;color:#fff;padding:8px 10px 8px 16px;border-radius:8px;box-shadow:0 4px 12px rgba(0,0,0,.3);display:flex;gap:12px;align-items:center}
 #pickBar[hidden]{display:none}
 body.picking #map{cursor:crosshair}
@@ -502,8 +502,9 @@ body.picking #map{cursor:crosshair}
   <table>
     <tr><th>順序</th><th>依據</th><th>精度</th><th>地圖上</th></tr>
     <tr><td>1</td><td><b>基地台座標對照表</b>：您或同事校正過的座標</td><td>依校正來源</td><td>實心點</td></tr>
-    <tr><td>2</td><td>地址中的<b>村里</b>中心點（如「三重區民生里」）</td><td>市區約數百公尺，郊區可達數公里</td><td>空心點</td></tr>
-    <tr><td>3</td><td>地址中沒有村里時，用<b>鄉鎮市區</b>中心點</td><td>較粗略</td><td>空心點</td></tr>
+    <tr><td>2</td><td><b>檔案內的座標</b>：已定位過的連線紀錄（見下方說明）</td><td>門牌位置</td><td>實心點</td></tr>
+    <tr><td>3</td><td>地址中的<b>村里</b>中心點（如「三重區民生里」）</td><td>市區約數百公尺，郊區可達數公里</td><td>空心點</td></tr>
+    <tr><td>4</td><td>地址中沒有村里時，用<b>鄉鎮市區</b>中心點</td><td>較粗略</td><td>空心點</td></tr>
     <tr><td>—</td><td>連縣市、鄉鎮市區都找不到（如只有機房名稱）</td><td>無法定位</td><td>不顯示，列在「無法定位」清單</td></tr>
   </table>
   <figure><img src="docs/img/cellmap.jpg" alt="基地台點位資訊" loading="lazy"><figcaption>基地台點位：空心三角形為約略位置，點位資訊中的「位置依據」說明是用哪個村里的中心點（範例資料）。</figcaption></figure>
@@ -521,6 +522,13 @@ body.picking #map{cursor:crosshair}
     <li>按「匯出對照表」可存成 CSV，放到<b>單位內部的共用資料夾</b>；同事按「匯入對照表…」（或直接把 CSV 拖曳到畫面上）即可共用。</li>
     <li>匯入時若同一個基地台兩邊座標不同，以更新日期較新的為準。</li>
     <li>清除瀏覽器資料會一併清掉記住的對照表，建議定期匯出備份。</li>
+  </ul>
+  <h4>已定位過的連線紀錄檔</h4>
+  <p>維護者可以用門牌比對（例如 Google）把連線紀錄先定位好，另存成檔名含「Google定位_…到期」的檔案，檔案最後會多出「緯度、經度、定位方式」等欄位。直接匯入這個檔案即可：</p>
+  <ul>
+    <li>有座標的紀錄用檔案內的門牌座標（實心點）；沒有座標的（地號、鄉下地址等）照樣用地址換算村里中心（空心點）。</li>
+    <li>時間一樣使用結束時間；點位資訊的「位置依據」會顯示定位方式與到期日。</li>
+    <li><b>Google 的座標依其條款最多只能保存 30 天</b>，請在檔名的到期日前刪除這個檔案（原始連線紀錄照常保存）；需要時請維護者重新產生。過期的檔案，點位資訊會出現提醒。</li>
   </ul>
 </section>
 
@@ -808,17 +816,25 @@ const CELL_KEY='gpsTrackViewer.cellSites';
 const CELLS=new Map(); // addrKey → {addr,lat,lon,note,updated}
 try{ for(const [k,v] of Object.entries(JSON.parse(lsGet(CELL_KEY)||'{}'))) if(validLL(v.lat,v.lon)) CELLS.set(k,v); }catch(e){}
 function saveCells(){ lsSet(CELL_KEY,JSON.stringify(Object.fromEntries(CELLS))); }
-const PREC={manual:'對照表座標',village:'村里中心（約略位置）',town:'鄉鎮市區中心（約略位置）',none:'無法定位'};
-function locateAddr(addr){
+const PREC={manual:'對照表座標',file:'資料檔內的座標',village:'村里中心（約略位置）',town:'鄉鎮市區中心（約略位置）',none:'無法定位'};
+// fileLoc：資料檔本身帶的座標（例如用 Google 定位過的連線紀錄）；對照表的校正優先，其次才用檔案座標
+function locateAddr(addr,fileLoc){
   const k=addrKey(addr); if(!k) return null;
   const c=CELLS.get(k);
   if(c) return {lat:c.lat,lon:c.lon,prec:'manual',basis:'基地台座標對照表'+(c.note?`（${c.note}）`:'')};
+  if(fileLoc) return {lat:fileLoc.lat,lon:fileLoc.lon,prec:'file',basis:fileLoc.basis};
   const a=parseAdminArea(k);
   if(a?.vill) return {lat:a.vill.lat,lon:a.vill.lon,prec:'village',basis:`${a.county}${a.town.name}${a.vill.name}的中心點`};
   if(a?.town) return {lat:a.town.lat,lon:a.town.lon,prec:'town',basis:`${a.county}${a.town.name}的中心點`};
   return null;
 }
-const isCoarse=p=>!!p.loc&&p.loc.prec!=='manual';
+const isCoarse=p=>!!p.loc&&p.loc.prec!=='manual'&&p.loc.prec!=='file';
+// 資料檔座標的依據說明；「定位方式」欄寫有到期日（Google 條款）且已過期時加註提醒
+function fileLocBasis(note){
+  const n=String(note??'').trim(), m=n.match(/(\d{4}-\d{2}-\d{2})\s*到期/);
+  const expired=m&&m[1]<today();
+  return (n||'資料檔內的座標欄')+(expired?'；已過期，請刪除這個檔案並重新產生':'');
+}
 const ADDR_FAIL='地址無法換算位置（可在「基地台定位」手動補上）';
 // TWD97 二度分帶（TM2，中央經線 121°）→ WGS84 經緯度
 function twd97ToWgs84(x,y){
@@ -914,6 +930,8 @@ function detectColumns(rows,h){
   // 3b. 地址欄（例如基地台位置）：沒有座標欄時，改用地址換算位置
   for(let i=0;i<n;i++) if(hit('addr',names[i]) && ratio(col(i),addrOk)>0.5){ r.addr=i; break; }
   if(r.mode==='pair'&&r.pair<0&&r.addr>=0) r.mode='addr';
+  // 基地台紀錄另外帶了緯度、經度欄（例如用 Google 定位過的檔案）：仍以地址為主，有座標的列用座標、沒有的用地址換算
+  if(r.addr>=0&&r.mode==='split'&&/基地台|cell|站址|台址/i.test(names[r.addr])&&hit('lat',names[r.lat])&&hit('lon',names[r.lon])) r.mode='addr';
   // 4. 時間（基地台資料優先用「結束時間」：位置欄記錄的是連線結束時所在的基地台）
   const timeOk=v=>parseTime(v)!=null;
   const clockOnly=v=>(typeof v==='number'&&v>=0&&v<1)||/^\d{1,2}:\d{2}/.test(String(v).trim());
@@ -947,6 +965,9 @@ function extractPoints(rows,h,mp,names){
   const pts=[], skipped=[]; let bad=0, noTime=0, filled=0;
   const useTime=mp.time>=0||mp.date>=0;
   const src=mp.src||'GPS';
+  // 依地址定位時，若有具名的緯度、經度欄，該列有座標就用座標（「定位方式」欄當作依據說明）
+  const fileLL=mp.mode==='addr'&&mp.lat>=0&&mp.lon>=0&&hit('lat',names[mp.lat])&&hit('lon',names[mp.lon]);
+  const noteCol=fileLL?names.findIndex(n=>/定位方式|定位依據/.test(n)):-1;
   for(let r=h+1;r<rows.length;r++){
     const row=rows[r]; if(!row||row.every(v=>v===''||v==null)) continue;
     const t=useTime ? parseTime(combineDT(mp.date>=0?row[mp.date]:null, mp.time>=0?row[mp.time]:null)) : null;
@@ -955,10 +976,12 @@ function extractPoints(rows,h,mp,names){
     const props={}; names.forEach((nm,i)=>{ const v=row[i]; if(v!==''&&v!=null) props[nm]=v; });
     if(mp.mode==='addr'){ // 依地址換算位置
       const addr=mp.addr>=0?String(row[mp.addr]??'').trim():'';
-      const loc=addr?locateAddr(addr):null;
+      let fileLoc=null;
+      if(fileLL){ const la=parseCoord(row[mp.lat]), lo=parseCoord(row[mp.lon]); if(validLL(la,lo)) fileLoc={lat:la,lon:lo,basis:fileLocBasis(noteCol>=0?row[noteCol]:'')}; }
+      const loc=addr?locateAddr(addr,fileLoc):null;
       if(!loc){ bad++; skipped.push({t,label:label||addr,group,src,reason:addr?ADDR_FAIL:'無地址',row:r+1,props,addr:addr||null}); continue; }
       if(useTime && t==null) noTime++;
-      pts.push({lat:loc.lat,lon:loc.lon,t,label:label||addr,group,src,coordSrc:'',loc,addr,row:r+1,props});
+      pts.push({lat:loc.lat,lon:loc.lon,t,label:label||addr,group,src,coordSrc:'',loc,addr,fileLoc,row:r+1,props});
       continue;
     }
     let lat=NaN, lon=NaN, rawC='';
@@ -1115,7 +1138,7 @@ function relocateAll(){
     const raw=[], skipped=[];
     for(const p of ds.raw){
       if(p.addr==null){ raw.push(p); continue; }
-      const loc=locateAddr(p.addr);
+      const loc=locateAddr(p.addr,p.fileLoc);
       if(loc) raw.push(Object.assign(p,{lat:loc.lat,lon:loc.lon,loc}));
       else skipped.push({t:p.t,label:p.label,group:p.group,src:p.src,reason:ADDR_FAIL,row:p.row,props:p.props,addr:p.addr});
     }
@@ -1642,9 +1665,10 @@ function updateDlg(){
   if(filled) html+=`（其中 <b>${filled}</b> 筆原檔無座標，已依高公局門架資料補上）`;
   if(mp.mode==='addr'){
     if(!VILL) html+=`<br><span class="warn">村里中心點資料未載入，只能使用基地台座標對照表定位</span>`;
-    const by={manual:new Set(),village:new Set(),town:new Set()}; pts.forEach(p=>by[p.loc.prec].add(addrKey(p.addr)));
-    const nAddr=by.manual.size+by.village.size+by.town.size;
-    if(nAddr) html+=`<br>依地址換算位置：共 <b>${nAddr}</b> 個不同地址，對照表座標 ${by.manual.size} 個、村里中心 ${by.village.size} 個、鄉鎮市區中心 ${by.town.size} 個`
+    const by={manual:new Set(),file:new Set(),village:new Set(),town:new Set()}; pts.forEach(p=>by[p.loc.prec].add(addrKey(p.addr)));
+    const nAddr=by.manual.size+by.file.size+by.village.size+by.town.size;
+    if(nAddr) html+=`<br>依地址換算位置：共 <b>${nAddr}</b> 個不同地址，對照表座標 ${by.manual.size} 個、`
+      +(by.file.size?`檔案內的座標 ${by.file.size} 個、`:'')+`村里中心 ${by.village.size} 個、鄉鎮市區中心 ${by.town.size} 個`
       +(by.village.size+by.town.size?`<br><span class="warn">村里／鄉鎮市區中心只是約略位置（地圖上以空心點表示），匯入後可在「基地台定位」校正</span>`:'');
   }
   if(bad) html+=`<br><span class="warn">${bad} 筆無法定位，不會顯示在地圖上；匯入後可在圖層清單查看明細</span>`;
@@ -1662,7 +1686,7 @@ function updateDlg(){
   // 預覽表
   const rows=curRows(), h=headerIdx(), names=colNames(rows,h);
   const tags={}; const tg=(i,l)=>{ if(i>=0) tags[i]=(tags[i]?tags[i]+'、':'')+l; };
-  if(mp.mode==='pair') tg(mp.pair,'經緯度'); else if(mp.mode==='addr') tg(mp.addr,'地址'); else { tg(mp.lat,'緯度'); tg(mp.lon,'經度'); }
+  if(mp.mode==='pair') tg(mp.pair,'經緯度'); else if(mp.mode==='addr'){ tg(mp.addr,'地址'); if(pts.some(p=>p.fileLoc)){ tg(mp.lat,'緯度'); tg(mp.lon,'經度'); } } else { tg(mp.lat,'緯度'); tg(mp.lon,'經度'); }
   tg(mp.time,'時間'); tg(mp.date,'日期'); tg(mp.label,'標籤'); tg(mp.group,'分組');
   let t='<tr>'+names.map((n,i)=>`<th class="${tags[i]?'hl':''}">${tags[i]?`<span class="tag">▼ ${tags[i]}</span>`:''}${esc(n)}</th>`).join('')+'</tr>';
   rows.slice(h+1,h+9).forEach(r=>{ t+='<tr>'+names.map((_,i)=>{ const v=r&&r[i]!=null?String(r[i]):''; return `<td class="${tags[i]?'hl':''}" title="${esc(v)}">${esc(v.length>60?v.slice(0,60)+'…':v)}</td>`; }).join('')+'</tr>'; });
@@ -1709,7 +1733,21 @@ async function importFile(f){
 }
 function excelSheets(buf){
   if(!window.XLSX) throw new Error('Excel 解析元件未載入（需要網路連線）');
-  const wb=XLSX.read(buf,{type:'array'});
+  const wb=XLSX.read(buf,{type:'array',cellNF:true});
+  // 日期格式的儲存格在 Excel 內部是序號（如 46296.0000578），改成「2026-10-01 00:00:05」這種文字，
+  // 點位資訊的原始欄位才看得懂；時間解析對文字與序號的結果相同
+  for(const n of wb.SheetNames){
+    const sh=wb.Sheets[n];
+    for(const a in sh){
+      if(a[0]==='!') continue;
+      const c=sh[a];
+      if(c.t!=='n'||!c.z||!XLSX.SSF.is_date(c.z)||!isFinite(c.v)||c.v<0) continue;
+      const z=String(c.z).replace(/\[[^\]]*\]|"[^"]*"/g,''), hasDate=/[yd]/i.test(z), hasTime=/[hs]/i.test(z);
+      if(!hasDate&&c.v>=1) continue; // 純時間格式但超過一天：多半是時間長度，保留數字
+      const s=fmt(excelSerialToMs(c.v));
+      c.t='s'; c.v=!hasDate?s.slice(11):hasTime?s:s.slice(0,10); delete c.w;
+    }
+  }
   return wb.SheetNames.map(n=>({name:n,rows:XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:''})})).filter(s=>s.rows.length);
 }
 function csvSheets(text){
@@ -1792,12 +1830,13 @@ function cellRows(){ // 目前所有圖層中依地址定位的基地台（含�
 const precOf=r=>r.loc?r.loc.prec:'none';
 function renderCellTable(){
   const all=cellRows(), cnt=k=>all.filter(r=>precOf(r)===k).length;
-  const order={none:0,town:1,village:2,manual:3};
+  const order={none:0,town:1,village:2,file:3,manual:4};
   const q=addrKey($('#cellSearch').value), only=$('#cellOnlyCoarse').checked;
-  const list=all.filter(r=>(!only||precOf(r)!=='manual')&&(!q||r.key.includes(q))).sort((a,b)=>order[precOf(a)]-order[precOf(b)]||b.n-a.n);
-  $('#cellSub').textContent=(all.length?`目前圖層共 ${all.length} 個基地台：對照表座標 ${cnt('manual')} 個、村里中心 ${cnt('village')} 個、鄉鎮市區中心 ${cnt('town')} 個、無法定位 ${cnt('none')} 個`:'目前沒有依地址定位的圖層')
+  const list=all.filter(r=>(!only||!['manual','file'].includes(precOf(r)))&&(!q||r.key.includes(q))).sort((a,b)=>order[precOf(a)]-order[precOf(b)]||b.n-a.n);
+  $('#cellSub').textContent=(all.length?`目前圖層共 ${all.length} 個基地台：對照表座標 ${cnt('manual')} 個、`+(cnt('file')?`檔案內的座標 ${cnt('file')} 個、`:'')
+    +`村里中心 ${cnt('village')} 個、鄉鎮市區中心 ${cnt('town')} 個、無法定位 ${cnt('none')} 個`:'目前沒有依地址定位的圖層')
     +`；這台電腦的對照表共記住 ${CELLS.size} 個基地台`;
-  const label={manual:'對照表座標',village:'村里中心',town:'鄉鎮市區中心',none:'無法定位'};
+  const label={manual:'對照表座標',file:'檔案座標',village:'村里中心',town:'鄉鎮市區中心',none:'無法定位'};
   $('#cellTable').innerHTML='<tr><th>基地台地址</th><th>紀錄數</th><th>目前位置</th><th>校正位置</th></tr>'+(list.length?list.map(r=>{
     const p=precOf(r);
     return `<tr data-key="${esc(r.key)}"><td class="addr">${esc(r.addr)}</td><td>${r.n}</td>

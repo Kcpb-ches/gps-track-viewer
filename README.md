@@ -23,6 +23,9 @@
 | `docs/img/*.jpg` | 網頁內使用說明的截圖（自動產生） |
 | `tools/update_etc_gantries.py` | 更新門架座標資料 |
 | `tools/update_villages.py` | 更新村里中心點資料 |
+| `tools/make_address_list.py` | 把連線紀錄的基地台地址清洗成標準門牌（TGOS 批次比對上傳格式＋id 對照檔） |
+| `tools/google_geocode.py` | 用 Google Geocoding API 定位門牌，產生可匯入的基地台座標對照表 |
+| `tools/locate_cell_records.py`、`tools/基地台Google定位.bat` | 拖放連線紀錄檔即可清洗、Google 定位，另存成加了座標欄的新檔（原檔不動） |
 | `tools/make_help_screenshots.py` | 重新產生說明截圖 |
 | `功能規劃.md` | 已完成與待辦的功能、日後擴充的構想 |
 
@@ -82,6 +85,46 @@ python tools/update_villages.py 下載的檔案.zip
 
 基地台地址的換算順序：對照表座標 → 地址中的村里中心 → 鄉鎮市區中心；地址比對會忽略空白、「台／臺」，
 並接受改制前的「村／里」「鄉鎮市／區」與舊縣名。全部在瀏覽器內完成，不呼叫任何外部服務。
+
+## 用門牌比對提高基地台定位精度（維護者）
+
+村里中心只是約略位置。維護者可以把基地台地址送門牌比對，再把座標匯入檢視器的「基地台定位」。
+
+1. 清洗地址：保留到「號」為止，刪除樓層、附註與路街前的村里鄰；地號與沒有門牌號的地址不列入。
+
+   ```powershell
+   python tools/make_address_list.py 連線紀錄.xlsx
+   ```
+
+   產生 `連線紀錄_上傳.csv`（TGOS 批次比對格式）與 `連線紀錄_對照.csv`（id 對應原始地址）。
+
+2. 用 Google Geocoding API 定位（需自行申請金鑰，並在 Google Cloud Console 設定每日配額上限）：
+
+   ```powershell
+   $env:GOOGLE_MAPS_API_KEY = '你的金鑰'
+   python tools/google_geocode.py 連線紀錄_對照.csv
+   ```
+
+   沒設環境變數時程式會請你輸入金鑰（不顯示）。**金鑰不可寫進程式、網頁或 commit。**
+   產生 `連線紀錄_Google對照表.csv`，拖進檢視器即可匯入；可重複執行，30 天內查過的不重查。
+
+3. **Google 條款：查到的經緯度最多保存 30 天。** 對照表「備註」欄寫有到期日，
+   到期前請在檢視器「基地台定位」清除，或改用 TGOS、國土測繪、手動校正的座標。
+
+以上產生的 CSV 都含案件地址，只能放在專案根目錄（已被 `.gitignore` 排除）或單位內部共用資料夾。
+
+### 一鍵定位：拖放連線紀錄檔
+
+1. 建立 `%USERPROFILE%\.gps-viewer\google_key.txt`，內容只放一行 Google API 金鑰（**不要放在專案資料夾**）。
+2. 把連線紀錄檔（xlsx／csv，可一次多個）拖到 `tools/基地台Google定位.bat` 上。第一次會自動安裝 `openpyxl`。
+3. 在原檔旁另存 `原檔名_Google定位_YYYYMMDD到期.xlsx`，最後加上「緯度、經度、定位方式、比對用門牌」四欄；
+   原有內容一個位元組都不改，原檔也不動。定位不到的列座標留空，檢視器會改用地址換算村里中心（空心點）。
+4. 查詢快取存在 `%USERPROFILE%\.gps-viewer\google_cache.csv`，30 天內查過的門牌不重查，超過 30 天自動刪除；
+   每次最多送出 400 筆查詢，超過的下次再拖一次即可。
+5. 依 Google 條款，請在檔名的到期日前刪除輸出檔，需要時再拖一次原檔重新產生。
+
+檢視器的判斷規則：地址欄名含「基地台」「CELL」「站址」「台址」且另有「緯度」「經度」欄時，以地址為主，
+有座標的列用座標（優先順序：對照表 → 檔案座標 → 村里中心 → 鄉鎮市區中心），「定位方式」欄當作位置依據。
 
 ## 重新產生說明截圖
 
