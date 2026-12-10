@@ -28,7 +28,7 @@ from xml.sax.saxutils import escape
 
 TOOLS = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
-from make_address_list import clean, ADDR_HEADER  # noqa: E402
+from make_address_list import clean, pick_address_column, ADDR_HINT  # noqa: E402
 from google_geocode import google_fetch, judge, judge_fields, STOP, KEEP_DAYS  # noqa: E402
 
 CONF = pathlib.Path(os.environ.get("USERPROFILE") or pathlib.Path.home()) / ".gps-viewer"
@@ -136,15 +136,11 @@ def locate(raw, cache):
 
 
 def find_header(rows):
-    """rows：前幾列的值。回傳 (表頭列索引, 地址欄索引)。"""
-    for i, row in enumerate(rows[:30]):
-        names = [str(v or "") for v in row]
-        cols = [j for j, v in enumerate(names) if ADDR_HEADER.search(v)]
-        if cols:
-            if any(n in ("定位方式", "比對用門牌") for n in names):
-                sys.exit("這個檔案已經是定位過的輸出檔，請改拖原始的連線紀錄檔。")
-            return i, next((j for j in cols if "END" in names[j].upper() or "結束" in names[j]), cols[0])
-    return None, None
+    """rows：工作表前幾百列的值。回傳 (表頭列索引, 地址欄索引)；欄位內容必須真的是地址才算。"""
+    h, col = pick_address_column(rows)
+    if h is not None and any(str(v or "").strip() in ("定位方式", "比對用門牌") for v in rows[h]):
+        sys.exit("這個檔案已經是定位過的輸出檔，請改拖原始的連線紀錄檔。")
+    return h, col
 
 
 def col_letter(n):  # 1 → A
@@ -161,12 +157,12 @@ def process_xlsx(src, today, cache_ready):
     import openpyxl
     wb = openpyxl.load_workbook(src, read_only=True)
     for idx, ws in enumerate(wb.worksheets):
-        head = [list(r) for r in ws.iter_rows(min_row=1, max_row=30, values_only=True)]
+        head = [list(r) for r in ws.iter_rows(min_row=1, max_row=330, values_only=True)]
         h, col = find_header(head)
         if h is not None:
             break
     else:
-        sys.exit(f"「{src.name}」找不到地址欄位（欄名需含「地址」「基地台位置」或 ADDRESS）")
+        sys.exit(f"「{src.name}」{ADDR_HINT}")
     values = {i + 1: list(r) for i, r in enumerate(ws.iter_rows(values_only=True))}
     ncol = max((len(r) for r in values.values()), default=0)
     wb.close()
@@ -230,7 +226,7 @@ def process_csv(src, today, cache_ready):
     rows = list(csv.reader(io.StringIO(text)))
     h, col = find_header(rows)
     if h is None:
-        sys.exit(f"「{src.name}」找不到地址欄位")
+        sys.exit(f"「{src.name}」{ADDR_HINT}")
     raws = [(r[col].strip() if len(r) > col else "") for r in rows[h + 1:]]
     cache = cache_ready(raws)
     width = max(len(r) for r in rows)

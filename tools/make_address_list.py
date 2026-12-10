@@ -26,30 +26,46 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # 打包成 exe 時，村里資料放在 PyInstaller 的暫存資料夾
 DATA = pathlib.Path(getattr(sys, "_MEIPASS", ROOT)) / "data"
 NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
-ADDR_HEADER = re.compile(r"ENDADDRESS|基地台位置|基地台地址|地址|ADDRESS", re.I)
+ADDR_HEADER = re.compile(r"ADDRESS|地址|位址|位置|台址|站址", re.I)
+PREFER = re.compile(r"END|結束|最終|最後", re.I)  # 基地台位置是結束連線時的地點
+ADDR_HINT = "找不到基地台地址欄位：欄名需含「地址」「位址」「位置」或 ADDRESS，而且欄位內容要是「縣市＋鄉鎮市區…」開頭的地址"
+
+
+def _col_index(letters):
+    n = 0
+    for ch in letters:
+        n = n * 26 + ord(ch) - 64
+    return n - 1
 
 
 def read_xlsx(path):
+    """回傳各工作表的列（list of list），依活頁簿中的順序。"""
     z = zipfile.ZipFile(path)
     ss = []
     if "xl/sharedStrings.xml" in z.namelist():
         for si in ET.fromstring(z.read("xl/sharedStrings.xml")).iter(NS + "si"):
             ss.append("".join(t.text or "" for t in si.iter(NS + "t")))
-    rows = []
-    for n in sorted(n for n in z.namelist() if re.match(r"xl/worksheets/sheet\d+\.xml$", n)):
+    names = sorted((n for n in z.namelist() if re.match(r"xl/worksheets/sheet\d+\.xml$", n)),
+                   key=lambda n: int(re.search(r"(\d+)\.xml$", n).group(1)))
+    sheets = []
+    for n in names:
+        rows = []
         for r in ET.fromstring(z.read(n)).iter(NS + "row"):
-            row = {}
+            row = []
             for c in r.iter(NS + "c"):
-                col = re.match(r"[A-Z]+", c.get("r")).group()
+                i = _col_index(re.match(r"[A-Z]+", c.get("r")).group())
                 v = c.find(NS + "v")
                 if c.get("t") == "s" and v is not None:
-                    row[col] = ss[int(v.text)]
+                    val = ss[int(v.text)]
                 elif c.get("t") == "inlineStr":
-                    row[col] = "".join(t.text or "" for t in c.iter(NS + "t"))
+                    val = "".join(t.text or "" for t in c.iter(NS + "t"))
                 else:
-                    row[col] = v.text if v is not None else ""
+                    val = v.text if v is not None else ""
+                row += [""] * (i + 1 - len(row))
+                row[i] = val
             rows.append(row)
-    return rows
+        sheets.append(rows)
+    return sheets
 
 
 def read_csv(path):
@@ -60,18 +76,41 @@ def read_csv(path):
             break
         except UnicodeDecodeError:
             continue
-    return [{str(i): v for i, v in enumerate(r)} for r in csv.reader(io.StringIO(text))]
+    return list(csv.reader(io.StringIO(text)))
+
+
+def looks_like_address(v):
+    s = str(v).translate(FW).replace("台", "臺").replace(" ", "").replace("　", "")
+    return bool(re.match(rf"(?:{COUNTY}|臺北縣|桃園縣|臺中縣|臺南縣|高雄縣)", s))
+
+
+def pick_address_column(rows):
+    """找出基地台地址欄：欄名像地址，而且下面的資料過半是「縣市＋…」開頭的地址。
+    同一表頭列有多欄符合時，優先「最終／結束／END」的欄位。回傳 (表頭列索引, 欄索引) 或 (None, None)。"""
+    for i, row in enumerate(rows[:30]):
+        best = None
+        for j, name in enumerate(row):
+            n = str(name or "").strip()
+            if not n or len(n) > 30 or not ADDR_HEADER.search(n):  # 太長的是標題列，不是欄名
+                continue
+            vals = [str(r[j]).strip() for r in rows[i + 1:i + 301] if j < len(r) and str(r[j] or "").strip()]
+            if not vals or sum(map(looks_like_address, vals)) / len(vals) < 0.5:
+                continue
+            score = (bool(PREFER.search(n)), len(vals))
+            if best is None or score > best[0]:
+                best = (score, j)
+        if best:
+            return i, best[1]
+    return None, None
 
 
 def address_counts(path):
-    rows = read_xlsx(path) if str(path).lower().endswith(".xlsx") else read_csv(path)
-    for i, r in enumerate(rows[:30]):
-        cols = [k for k, v in r.items() if ADDR_HEADER.search(str(v))]
-        if cols:
-            # 有「結束」字樣的地址欄優先（基地台位置是結束連線時的地點）
-            col = next((k for k in cols if re.search(r"END|結束", str(r[k]), re.I)), cols[0])
-            return collections.Counter(x.get(col, "").strip() for x in rows[i + 1:] if x.get(col, "").strip())
-    sys.exit("找不到地址欄位（欄名需含「地址」「基地台位置」或 ADDRESS）")
+    sheets = read_xlsx(path) if str(path).lower().endswith((".xlsx", ".xlsm")) else [read_csv(path)]
+    for rows in sheets:
+        h, col = pick_address_column(rows)
+        if h is not None:
+            return collections.Counter(str(r[col]).strip() for r in rows[h + 1:] if col < len(r) and str(r[col] or "").strip())
+    sys.exit(ADDR_HINT)
 
 
 # 正式行政區與村里名稱（data/tw-villages.js）

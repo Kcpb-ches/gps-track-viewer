@@ -870,7 +870,7 @@ const KW={
   time:[/時間/,/时间/,/time/,/時戳/,/^utc$/,/startdt/,/enddt/,/datetime/],
   tend:[/enddt/,/endtime/,/結束時間/,/結束日期/,/截止時間/],
   date:[/日期/,/^date$/],
-  addr:[/address/,/地址/,/台址/,/站址/,/基地台位置/],
+  addr:[/address/,/地址/,/位址/,/台址/,/站址/,/基地台位置/],
   label:[/備註/,/备注/,/地點/,/地址/,/說明/,/描述/,/address/,/desc/,/note/,/label/,/^name$/,/名稱/],
   group:[/車號/,/车号/,/車牌/,/plate/,/門號/,/手機/,/msisdn/,/object$/,/imei/,/裝置/,/device/,/對象/,/目標/],
   gid:[/門架編號/,/門架代碼/,/門架代號/,/門架id/,/gantry/],
@@ -928,7 +928,10 @@ function detectColumns(rows,h){
   }
   r.mode=(r.lat>=0&&r.lon>=0)?'split':'pair';
   // 3b. 地址欄（例如基地台位置）：沒有座標欄時，改用地址換算位置
-  for(let i=0;i<n;i++) if(hit('addr',names[i]) && ratio(col(i),addrOk)>0.5){ r.addr=i; break; }
+  { // 有多欄地址時（如「基地台位址」「最終基地台位址」），優先用結束連線時的「最終／結束」欄
+    const cand=[]; for(let i=0;i<n;i++) if(hit('addr',names[i]) && ratio(col(i),addrOk)>0.5) cand.push(i);
+    r.addr=cand.find(i=>/最終|結束|最後|end/i.test(names[i]))??cand[0]??-1;
+  }
   if(r.mode==='pair'&&r.pair<0&&r.addr>=0) r.mode='addr';
   // 基地台紀錄另外帶了緯度、經度欄（例如用 Google 定位過的檔案）：仍以地址為主，有座標的列用座標、沒有的用地址換算
   if(r.addr>=0&&r.mode==='split'&&/基地台|cell|站址|台址/i.test(names[r.addr])&&hit('lat',names[r.lat])&&hit('lon',names[r.lon])) r.mode='addr';
