@@ -39,16 +39,30 @@ NEW_COLS = ["緯度", "經度", "定位方式", "比對用門牌"]
 MAX_QUERY = 400  # 每次執行最多送出的查詢數（另請在 Google Cloud Console 設定每日配額）
 
 
+KEY_TEMPLATE = ("# 請在下一行貼上您自己申請的 Google Maps API 金鑰（只貼金鑰本身），存檔後關閉記事本，\n"
+                "# 再把連線紀錄檔拖到程式上一次。以 # 開頭的說明行會被忽略。\n"
+                "# 這個檔案只存在您的電腦，請勿把金鑰傳給別人或寫進其他檔案。\n")
+
+
 def load_key():
     if KEY_FILE.exists():
-        k = KEY_FILE.read_text(encoding="utf-8-sig").strip()
-        if k:
-            return k
+        for line in KEY_FILE.read_text(encoding="utf-8-sig").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#"):
+                return line
     k = os.environ.get("GOOGLE_MAPS_API_KEY", "").strip()
     if k:
         return k
     CONF.mkdir(parents=True, exist_ok=True)
-    sys.exit(f"找不到 Google API 金鑰。\n請建立文字檔 {KEY_FILE}\n內容只放一行金鑰，存檔後再執行一次。")
+    if not KEY_FILE.exists():
+        KEY_FILE.write_text(KEY_TEMPLATE, encoding="utf-8")
+    print(f"\n還沒有設定 Google API 金鑰。\n已建立金鑰檔：{KEY_FILE}\n"
+          "請在開啟的記事本中貼上金鑰、存檔，然後再拖一次檔案。")
+    try:
+        os.startfile(str(KEY_FILE))  # 用預設程式（記事本）開啟
+    except Exception:
+        pass
+    raise SystemExit(1)
 
 
 def load_cache(today):
@@ -233,7 +247,7 @@ def process_csv(src, today, cache_ready):
 def main():
     files = [pathlib.Path(a) for a in sys.argv[1:]]
     if not files:
-        print(__doc__)
+        print(USAGE if FROZEN else __doc__)
         return
     today = datetime.date.today()
     cache = load_cache(today)
@@ -273,5 +287,24 @@ def main():
         print(f"依 Google 條款，請在 {exp} 前刪除這個輸出檔；需要時再拖一次原檔重新產生。")
 
 
+FROZEN = getattr(sys, "frozen", False)  # 以 exe 執行
+USAGE = f"""基地台 Google 定位工具
+
+使用方式：把只有基地台地址的連線紀錄檔（.xlsx 或 .csv）拖到這個程式的圖示上。
+程式會在原檔旁另存「原檔名_Google定位_YYYYMMDD到期.xlsx」，原檔不會被修改。
+
+Google API 金鑰檔：{KEY_FILE}
+（第一次使用時程式會自動建立並開啟這個檔案，貼上您自己的金鑰後存檔即可）
+"""
+
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit as e:  # 讓錯誤訊息留在畫面上，不要一閃而過
+        if isinstance(e.code, str):
+            print(e.code)
+    except Exception as e:
+        print(f"\n發生錯誤：{type(e).__name__}：{e}")
+    finally:
+        if FROZEN:
+            input("\n按 Enter 鍵關閉視窗…")

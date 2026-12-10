@@ -14,3 +14,8 @@
 # 本機設定
 .claude/
 __pycache__/
+
+# exe 打包產物（tools/build_exe.ps1）
+/build/
+/dist/
+*.spec

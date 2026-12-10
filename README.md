@@ -26,6 +26,7 @@
 | `tools/make_address_list.py` | 把連線紀錄的基地台地址清洗成標準門牌（TGOS 批次比對上傳格式＋id 對照檔） |
 | `tools/google_geocode.py` | 用 Google Geocoding API 定位門牌，產生可匯入的基地台座標對照表 |
 | `tools/locate_cell_records.py`、`tools/基地台Google定位.bat` | 拖放連線紀錄檔即可清洗、Google 定位，另存成加了座標欄的新檔（原檔不動） |
+| `tools/build_exe.ps1`、`tools/exe使用說明.txt` | 把上面的工具打包成 exe，連同使用說明給同事 |
 | `tools/make_help_screenshots.py` | 重新產生說明截圖 |
 | `功能規劃.md` | 已完成與待辦的功能、日後擴充的構想 |
 
@@ -122,6 +123,20 @@ python tools/update_villages.py 下載的檔案.zip
 4. 查詢快取存在 `%USERPROFILE%\.gps-viewer\google_cache.csv`，30 天內查過的門牌不重查，超過 30 天自動刪除；
    每次最多送出 400 筆查詢，超過的下次再拖一次即可。
 5. 依 Google 條款，請在檔名的到期日前刪除輸出檔，需要時再拖一次原檔重新產生。
+
+### 打包成 exe 給同事
+
+同事不需要安裝 Python，各自用自己申請的金鑰：
+
+```powershell
+python -m pip install pyinstaller openpyxl
+powershell -ExecutionPolicy Bypass -File tools\build_exe.ps1
+```
+
+產生 `dist\基地台Google定位\`（`基地台Google定位.exe` 與 `使用說明.txt`，說明內容來自 `tools/exe使用說明.txt`），
+把整個資料夾交給同事即可。金鑰檔固定放在各人的 `%USERPROFILE%\.gps-viewer\google_key.txt`，
+第一次執行時程式會自動建立並用記事本開啟；**不要把金鑰放進 exe 的資料夾**，資料夾轉給別人時才不會外流。
+`dist/`、`build/` 已被 `.gitignore` 排除，exe 不進 repo。
 
 檢視器的判斷規則：地址欄名含「基地台」「CELL」「站址」「台址」且另有「緯度」「經度」欄時，以地址為主，
 有座標的列用座標（優先順序：對照表 → 檔案座標 → 村里中心 → 鄉鎮市區中心），「定位方式」欄當作位置依據。

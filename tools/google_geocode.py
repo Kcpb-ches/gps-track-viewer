@@ -31,7 +31,7 @@ import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
-from make_address_list import TOWNS  # noqa: E402  正式行政區名稱，用來核對 Google 回傳的位置
+from make_address_list import TOWNS, DATA  # noqa: E402  正式行政區名稱，用來核對 Google 回傳的位置
 
 API ="https://maps.googleapis.com/maps/api/geocode/json"
 KEEP_DAYS = 30
@@ -47,7 +47,7 @@ STOP = {"OVER_DAILY_LIMIT", "OVER_QUERY_LIMIT", "REQUEST_DENIED"}
 SIMP = str.maketrans("区县乡镇头芦号丰盐东湾", "區縣鄉鎮頭蘆號豐鹽東灣")
 COUNTIES = ("臺北市 新北市 桃園市 臺中市 臺南市 高雄市 基隆市 新竹市 嘉義市 新竹縣 苗栗縣 彰化縣 南投縣 "
             "雲林縣 嘉義縣 屏東縣 宜蘭縣 花蓮縣 臺東縣 澎湖縣 金門縣 連江縣").split()
-_js = (ROOT / "data" / "tw-villages.js").read_text(encoding="utf-8")
+_js = (DATA / "tw-villages.js").read_text(encoding="utf-8")
 TOWN_LL = {c + t: (la, lo) for c, t, la, lo in json.loads(_js[_js.index("{"):_js.rindex("}") + 1])["towns"]}
 MAX_KM = 15  # 離該鄉鎮市區中心超過這個距離就不採用（防同名行政區或路名對錯）
 

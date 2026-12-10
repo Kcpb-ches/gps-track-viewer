@@ -23,6 +23,8 @@ import zipfile
 import xml.etree.ElementTree as ET
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+# 打包成 exe 時，村里資料放在 PyInstaller 的暫存資料夾
+DATA = pathlib.Path(getattr(sys, "_MEIPASS", ROOT)) / "data"
 NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 ADDR_HEADER = re.compile(r"ENDADDRESS|基地台位置|基地台地址|地址|ADDRESS", re.I)
 
@@ -73,7 +75,7 @@ def address_counts(path):
 
 
 # 正式行政區與村里名稱（data/tw-villages.js）
-_js = (ROOT / "data" / "tw-villages.js").read_text(encoding="utf-8")
+_js = (DATA / "tw-villages.js").read_text(encoding="utf-8")
 _tv = json.loads(_js[_js.index("{"):_js.rindex("}") + 1])
 TOWNS, VILL = collections.defaultdict(set), collections.defaultdict(set)
 for _c, _t, *_ in _tv["towns"]:
