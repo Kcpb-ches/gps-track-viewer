@@ -118,6 +118,8 @@ python tools/update_villages.py 下載的檔案.zip
 
 1. 建立 `%USERPROFILE%\.gps-viewer\google_key.txt`，內容只放一行 Google API 金鑰（**不要放在專案資料夾**）。
 2. 把連線紀錄檔（xlsx／csv，可一次多個）拖到 `tools/基地台Google定位.bat` 上。第一次會自動安裝 `openpyxl`。
+   視窗會列出所有工作表的欄位與範例值，`*` 是程式建議的地址欄（按 Enter 採用，或輸入編號改選；
+   選到內容不像地址的欄位會再確認一次）；接著顯示要向 Google 查詢的筆數，確認後才送出。
 3. 在原檔旁另存 `原檔名_Google定位_YYYYMMDD到期.xlsx`，最後加上「緯度、經度、定位方式、比對用門牌」四欄；
    原有內容一個位元組都不改，原檔也不動。定位不到的列座標留空，檢視器會改用地址換算村里中心（空心點）。
 4. 查詢快取存在 `%USERPROFILE%\.gps-viewer\google_cache.csv`，30 天內查過的門牌不重查，超過 30 天自動刪除；

@@ -3,7 +3,8 @@
 用法：把連線紀錄檔（xlsx 或 csv）拖到「基地台Google定位.bat」上；或在命令列執行
     python tools/locate_cell_records.py 連線紀錄.xlsx [其他檔案…]
 
-流程：清洗地址（保留到「號」）→ 查本機快取（30 天內查過的不重查）→ 其餘送 Google → 判讀是否採用
+流程：列出所有欄位讓使用者選地址欄（* 為程式建議，按 Enter 採用）→ 確認查詢筆數
+→ 清洗地址（保留到「號」）→ 查本機快取（30 天內查過的不重查）→ 其餘送 Google → 判讀是否採用
 → 另存成「原檔名_Google定位_YYYYMMDD到期.xlsx」，在最後面加上四欄：
     緯度、經度     Google 定位採用的座標；定位不到的留空（檢視器會改用地址換算村里中心）
     定位方式       例如「Google 門牌位置（2027-01-09 到期）」或沒有採用的原因
@@ -28,7 +29,7 @@ from xml.sax.saxutils import escape
 
 TOOLS = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
-from make_address_list import clean, pick_address_column, ADDR_HINT  # noqa: E402
+from make_address_list import clean, pick_address_column, looks_like_address  # noqa: E402
 from google_geocode import google_fetch, judge, judge_fields, STOP, KEEP_DAYS  # noqa: E402
 
 CONF = pathlib.Path(os.environ.get("USERPROFILE") or pathlib.Path.home()) / ".gps-viewer"
@@ -95,8 +96,6 @@ def query(addrs, cache, today):
     todo = [a for a in dict.fromkeys(addrs) if a not in cache]
     if not todo:
         return
-    if len(todo) > MAX_QUERY:
-        print(f"需要查詢 {len(todo)} 筆，超過每次上限 {MAX_QUERY} 筆；這次先查 {MAX_QUERY} 筆，其餘下次再拖一次檔案即可。")
     key = load_key()
     for i, addr in enumerate(todo[:MAX_QUERY], 1):
         try:
@@ -135,12 +134,96 @@ def locate(raw, cache):
     return round(float(r["緯度"]), 6), round(float(r["經度"]), 6), f"Google {r['說明']}（{exp} 到期）", c, exp
 
 
-def find_header(rows):
-    """rows：工作表前幾百列的值。回傳 (表頭列索引, 地址欄索引)；欄位內容必須真的是地址才算。"""
-    h, col = pick_address_column(rows)
-    if h is not None and any(str(v or "").strip() in ("定位方式", "比對用門牌") for v in rows[h]):
-        sys.exit("這個檔案已經是定位過的輸出檔，請改拖原始的連線紀錄檔。")
-    return h, col
+class Skip(Exception):
+    """略過目前這個檔案（使用者取消或沒有輸入）。"""
+
+
+def ask(prompt):
+    try:
+        return input(prompt).strip()
+    except EOFError:
+        raise Skip("沒有輸入，略過這個檔案")
+
+
+def text(v):
+    return "" if v is None else str(v).strip()
+
+
+def guess_header(rows):
+    """找不到地址欄時用來列欄位：前 30 列中非空白短儲存格最多的那一列當表頭。"""
+    best, h = 0, None
+    for i, row in enumerate(rows[:30]):
+        n = sum(1 for v in row if text(v) and len(text(v)) <= 30)
+        if n > best:
+            best, h = n, i
+    return h
+
+
+def shorten(s, width):
+    out, w = "", 0
+    for ch in s:
+        cw = 2 if ord(ch) > 0x2E80 else 1  # 中文字在命令列佔兩格
+        if w + cw > width:
+            return out + "…"
+        out, w = out + ch, w + cw
+    return out + " " * (width - w)
+
+
+def choose_column(sheets):
+    """sheets：[(工作表名稱, 前幾百列的值)]。列出所有欄位讓使用者選地址欄，
+    回傳 (工作表索引, 表頭列索引, 欄索引, 欄名)。"""
+    options, suggest = [], None
+    for si, (name, rows) in enumerate(sheets):
+        h, col = pick_address_column(rows)
+        if h is None:
+            h = guess_header(rows)
+        if h is None:
+            continue
+        head = rows[h]
+        if {"定位方式", "比對用門牌"} <= {text(v) for v in head}:
+            raise Skip("這個檔案已經是定位過的輸出檔，請改拖原始的連線紀錄檔。")
+        body = rows[h + 1:h + 301]
+        width = max([len(head)] + [len(r) for r in body])
+        for j in range(width):
+            vals = [text(r[j]) for r in body if j < len(r) and text(r[j])]
+            label = text(head[j]) if j < len(head) else ""
+            if not label and not vals:
+                continue
+            addr = bool(vals) and sum(map(looks_like_address, vals)) / len(vals) >= 0.5
+            options.append((si, h, j, label or f"第 {j + 1} 欄（沒有欄名）", vals, addr))
+            if col == j and suggest is None:
+                suggest = len(options)
+    if not options:
+        raise Skip("檔案裡沒有任何欄位，略過")
+    if suggest is None:  # 欄名都不像地址時，改建議第一個內容像地址的欄位
+        suggest = next((n for n, o in enumerate(options, 1) if o[5]), None)
+    for n, (si, h, j, label, vals, addr) in enumerate(options, 1):
+        if n == 1 or si != options[n - 2][0]:
+            print(f"工作表「{sheets[si][0]}」" if sheets[si][0] else "欄位：")
+        samples = "、".join(list(dict.fromkeys(vals))[:2]) if vals else "（空白）"
+        mark = "*" if suggest == n else " "
+        tag = "【像地址】" if addr else ""
+        print(f"  {mark}{n:>3}. {shorten(label, 24)} {tag}例：{shorten(samples, 40).rstrip()}")
+    hint = f"直接按 Enter 採用 * 建議的 {suggest}；" if suggest else "程式找不到像基地台地址的欄位，請自己選；"
+    while True:
+        s = ask(f"\n請輸入地址欄的編號（{hint}輸入 0 略過這個檔案）：")
+        if not s and suggest:
+            n = suggest
+        elif s.isdigit() and 0 <= int(s) <= len(options):
+            n = int(s)
+        else:
+            print(f"請輸入 0～{len(options)} 的數字。")
+            continue
+        if n == 0:
+            raise Skip("已略過這個檔案")
+        si, h, j, label, vals, addr = options[n - 1]
+        if not addr:
+            sample = vals[0] if vals else "（空白）"
+            print(f"「{label}」的內容大多不像「縣市＋鄉鎮市區…」開頭的地址（例：{sample}）。")
+            if ask("確定要用這一欄嗎？(y/N) ").lower() != "y":
+                continue
+        print(f"使用地址欄：{label}")
+        return si, h, j, label
 
 
 def col_letter(n):  # 1 → A
@@ -156,13 +239,14 @@ def process_xlsx(src, today, cache_ready):
     回傳 (輸出用的檔案內容 dict, 原始地址清單, 到期日清單)。"""
     import openpyxl
     wb = openpyxl.load_workbook(src, read_only=True)
-    for idx, ws in enumerate(wb.worksheets):
-        head = [list(r) for r in ws.iter_rows(min_row=1, max_row=330, values_only=True)]
-        h, col = find_header(head)
-        if h is not None:
-            break
-    else:
-        sys.exit(f"「{src.name}」{ADDR_HINT}")
+    sheets = [(ws.title, [list(r) for r in ws.iter_rows(min_row=1, max_row=330, values_only=True)])
+              for ws in wb.worksheets]
+    try:
+        idx, h, col, label = choose_column(sheets)
+    except BaseException:
+        wb.close()
+        raise
+    ws = wb.worksheets[idx]
     values = {i + 1: list(r) for i, r in enumerate(ws.iter_rows(values_only=True))}
     ncol = max((len(r) for r in values.values()), default=0)
     wb.close()
@@ -181,7 +265,7 @@ def process_xlsx(src, today, cache_ready):
 
     raws = [str((values.get(r) or [])[col] or "").strip() if len(values.get(r) or []) > col else ""
             for r in range(h + 2, max(values) + 1)]
-    cache = cache_ready(raws)
+    cache = cache_ready(raws, label)
     letters = [col_letter(ncol + k + 1) for k in range(len(NEW_COLS))]
     add, exps = {h + 1: list(NEW_COLS)}, []
     for r, raw in zip(range(h + 2, max(values) + 1), raws):
@@ -219,16 +303,14 @@ def process_csv(src, today, cache_ready):
     raw_bytes = src.read_bytes()
     for enc in ("utf-8-sig", "cp950"):
         try:
-            text = raw_bytes.decode(enc)
+            content = raw_bytes.decode(enc)
             break
         except UnicodeDecodeError:
             continue
-    rows = list(csv.reader(io.StringIO(text)))
-    h, col = find_header(rows)
-    if h is None:
-        sys.exit(f"「{src.name}」{ADDR_HINT}")
+    rows = list(csv.reader(io.StringIO(content)))
+    _, h, col, label = choose_column([("", rows[:330])])
     raws = [(r[col].strip() if len(r) > col else "") for r in rows[h + 1:]]
-    cache = cache_ready(raws)
+    cache = cache_ready(raws, label)
     width = max(len(r) for r in rows)
     rows[h] = rows[h] + [""] * (width - len(rows[h])) + NEW_COLS
     exps = []
@@ -255,14 +337,28 @@ def main():
         if ext not in (".xlsx", ".xlsm", ".csv"):
             print("只支援 .xlsx 與 .csv（舊版 .xls 請先用 Excel 另存為 .xlsx）"); continue
 
-        def cache_ready(raws):
-            query([c for c in (clean(r) for r in set(raws) if r) if c], cache, today)
+        def cache_ready(raws, label):
+            distinct = {r for r in raws if r}
+            addrs = {c for c in map(clean, distinct) if c}
+            todo = [a for a in addrs if a not in cache]
+            print(f"「{label}」欄：不同地址 {len(distinct)} 個，其中 {len(addrs)} 個有門牌可比對"
+                  f"（快取已有 {len(addrs) - len(todo)} 個）。")
+            if todo:
+                more = (f"（超過每次上限，這次先查 {MAX_QUERY} 個，其餘下次再拖一次檔案）"
+                        if len(todo) > MAX_QUERY else "")
+                if ask(f"需要向 Google 查詢 {len(todo)} 個{more}，繼續嗎？(Y/n) ").lower() not in ("", "y"):
+                    raise Skip("已取消：沒有查詢 Google，也沒有產生輸出檔")
+                query(sorted(addrs), cache, today)
             return cache
 
-        if ext == ".csv":
-            out_data, raws, exps = process_csv(src, today, cache_ready)
-        else:
-            out_data, raws, exps = process_xlsx(src, today, cache_ready)
+        try:
+            if ext == ".csv":
+                out_data, raws, exps = process_csv(src, today, cache_ready)
+            else:
+                out_data, raws, exps = process_xlsx(src, today, cache_ready)
+        except Skip as e:
+            print(e)
+            continue
         if not exps:
             print("沒有任何基地台用 Google 定位成功，未產生輸出檔"); continue
         exp = min(exps)
@@ -287,13 +383,18 @@ FROZEN = getattr(sys, "frozen", False)  # 以 exe 執行
 USAGE = f"""基地台 Google 定位工具
 
 使用方式：把只有基地台地址的連線紀錄檔（.xlsx 或 .csv）拖到這個程式的圖示上。
-程式會在原檔旁另存「原檔名_Google定位_YYYYMMDD到期.xlsx」，原檔不會被修改。
+程式會列出檔案裡的欄位，選好地址欄、確認查詢筆數後，在原檔旁另存「原檔名_Google定位_YYYYMMDD到期.xlsx」，原檔不會被修改。
 
 Google API 金鑰檔：{KEY_FILE}
 （第一次使用時程式會自動建立並開啟這個檔案，貼上您自己的金鑰後存檔即可）
 """
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):  # 命令列是 Big5 時，罕用字改印成 ? 而不是整個當掉
+        try:
+            stream.reconfigure(errors="replace")
+        except Exception:
+            pass
     try:
         main()
     except SystemExit as e:  # 讓錯誤訊息留在畫面上，不要一閃而過
